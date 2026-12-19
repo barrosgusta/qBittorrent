@@ -65,7 +65,10 @@ private func sampleLibrary() throws -> Library {
     let folder = URL(fileURLWithPath: try #require(snapshots))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = NSApplication.shared
-    for (name, width, height) in [("light", 960, 374), ("dark", 960, 374), ("narrow", 550, 520)] {
+    // A 770-point window can leave about 260 points for transfers with both side panels open.
+    for (name, width, height) in [
+        ("light", 960, 374), ("dark", 960, 374), ("narrow", 550, 520), ("compact", 260, 464),
+    ] {
         let library = try sampleLibrary()
         let appearance = try #require(NSAppearance(named: name == "dark" ? .darkAqua : .aqua))
         let window = NSWindow(

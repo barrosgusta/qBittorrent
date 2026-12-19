@@ -109,17 +109,13 @@ struct TransferTable: View {
                                     .font(.caption).monospacedDigit()
                             }
                             ProgressView(value: min(1, max(0, torrent.progress))).tint(torrent.tint)
-                            HStack {
+                            ViewThatFits(in: .horizontal) {
+                                details(torrent, showSize: true)
+                                details(torrent, showSize: false)
                                 Text(torrent.status)
-                                Text(bytes(torrent.size))
-                                Spacer()
-                                if torrent.dlspeed > 0 {
-                                    Label(rate(torrent.dlspeed), systemImage: "arrow.down")
-                                }
-                                if torrent.upspeed > 0 {
-                                    Label(rate(torrent.upspeed), systemImage: "arrow.up")
-                                }
-                            }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }.padding(.vertical, 5)
                 }.listStyle(.inset)
@@ -196,6 +192,20 @@ struct TransferTable: View {
             }
         }
     }
+
+    private func details(_ torrent: Torrent, showSize: Bool) -> some View {
+        HStack {
+            Text(torrent.status)
+            if showSize { Text(bytes(torrent.size)) }
+            Spacer(minLength: 0)
+            if torrent.dlspeed > 0 {
+                Label(rate(torrent.dlspeed), systemImage: "arrow.down")
+            }
+            if torrent.upspeed > 0 {
+                Label(rate(torrent.upspeed), systemImage: "arrow.up")
+            }
+        }
+    }
 }
 
 extension Torrent {
@@ -219,24 +229,39 @@ extension Torrent {
 struct StatusBar: View {
     let library: Library
     var body: some View {
-        HStack(spacing: 12) {
+        ViewThatFits(in: .horizontal) {
             if let stats = library.stats {
-                Label(stats.connectionStatus.capitalized, systemImage: "network")
-                    .help("DHT nodes · \(stats.dhtNodes)").lineLimit(1)
-                Text("\(library.torrents.count) transfers").lineLimit(1).layoutPriority(-1)
-                Spacer()
-                Button(
-                    "Alternative Speed Limits", systemImage: library.alternate ? "tortoise.fill" : "tortoise"
-                ) {
-                    library.perform("transfer/toggleSpeedLimitsMode")
-                }.labelStyle(.iconOnly).buttonStyle(.plain)
-                    .help(library.alternate ? "Use regular speed limits" : "Use alternative speed limits")
-                Label(rate(stats.dlInfoSpeed), systemImage: "arrow.down").help(
-                    "Downloaded · \(bytes(stats.dlInfoData))")
-                Label(rate(stats.upInfoSpeed), systemImage: "arrow.up").help(
-                    "Uploaded · \(bytes(stats.upInfoData))")
+                HStack(spacing: 12) {
+                    Label(stats.connectionStatus.capitalized, systemImage: "network")
+                        .help("DHT nodes · \(stats.dhtNodes)")
+                    Text("\(library.torrents.count) transfers")
+                    Spacer(minLength: 0)
+                    speedToggle
+                    rates(stats)
+                }
+                HStack(spacing: 10) {
+                    speedToggle
+                    Spacer(minLength: 0)
+                    rates(stats)
+                }
+                speedToggle.help("↓ \(rate(stats.dlInfoSpeed))  ↑ \(rate(stats.upInfoSpeed))")
             }
-        }.font(.caption).monospacedDigit().foregroundStyle(.secondary)
-            .padding(.horizontal, 14).frame(height: 32)
+        }
+        .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+        .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32)
+    }
+
+    private var speedToggle: some View {
+        Button("Alternative Speed Limits", systemImage: library.alternate ? "tortoise.fill" : "tortoise") {
+            library.perform("transfer/toggleSpeedLimitsMode")
+        }.labelStyle(.iconOnly).buttonStyle(.plain)
+            .help(library.alternate ? "Use regular speed limits" : "Use alternative speed limits")
+    }
+
+    @ViewBuilder private func rates(_ stats: TransferStats) -> some View {
+        Label(rate(stats.dlInfoSpeed), systemImage: "arrow.down").help(
+            "Downloaded · \(bytes(stats.dlInfoData))")
+        Label(rate(stats.upInfoSpeed), systemImage: "arrow.up").help(
+            "Uploaded · \(bytes(stats.upInfoData))")
     }
 }

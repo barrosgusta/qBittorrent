@@ -10,7 +10,7 @@ An experimental Apple silicon client for macOS 27. The SwiftUI app has its own b
 | Add a magnet link or HTTP(S) torrent URL | ⌘L |
 | Create a torrent from a file or folder | ⌘N |
 | Refresh the library | ⌘R |
-| Start, stop, recheck, move, rename or remove | Transfers menu or the selection’s context menu |
+| Start, stop, recheck, move, rename or remove | Transfers menu or the selection's context menu |
 | Inspect files, trackers and peers | Inspector button in the customizable toolbar |
 | Adjust downloads, connection, speed, queue and background behavior | Settings, ⌘, |
 
@@ -28,7 +28,7 @@ The sidebar supports status filters, categories, tags, a basic RSS reader and ex
 
 ## Build
 
-Use Xcode 27 with Swift 6.4, CMake, Ninja, Boost, libtorrent-rasterbar, OpenSSL and Qt 6. The app targets arm64 and macOS 27.0. Build with the same Qt distribution for CMake, `qmake` and `macdeployqt`. The script uses the Qt macOS distribution’s Secure Transport, network information and SQLite plugins. The development build used Qt 6.12.1, libtorrent 2.1.3, Boost 1.92 and OpenSSL 4.
+Use Xcode 27 with Swift 6.4, CMake, Ninja, Boost, libtorrent-rasterbar, OpenSSL and Qt 6. The app targets arm64 and macOS 27.0. Build with the same Qt distribution for CMake, `qmake` and `macdeployqt`. The script uses the Qt macOS distribution's Secure Transport, network information and SQLite plugins. The development build used Qt 6.12.1, libtorrent 2.1.3, Boost 1.92 and OpenSSL 4.
 
 One setup uses Homebrew for the C++ dependencies and aqtinstall for Qt. From the repository root, with the full Xcode toolchain selected, run the following in a shell configured for Apple silicon.
 
@@ -46,7 +46,7 @@ src/mac/build.sh
 
 The result is `build/macos/qBittorrent Swift.app`. Run it directly. The script refuses to overwrite an existing app. Pass a new absolute output directory to keep multiple builds. Set `QBT_ENGINE_BUILD` to reuse a compatible CMake build directory and `JOBS` to adjust C++ parallelism.
 
-Open [Package.swift](Package.swift) in Xcode and select the **QBittorrentMac** scheme. Run the packaging script once before debugging. Debug builds look for the packaged helper in the default output directory. For a custom output directory, set the scheme’s `QBT_ENGINE_PATH` to the full path of `Contents/MacOS/qbt-engine` inside that bundle. The release app only uses its bundled helper.
+Open [Package.swift](Package.swift) in Xcode and select the **QBittorrentMac** scheme. Run the packaging script once before debugging. Debug builds look for the packaged helper in the default output directory. For a custom output directory, set the scheme's `QBT_ENGINE_PATH` to the full path of `Contents/MacOS/qbt-engine` inside that bundle. The release app only uses its bundled helper.
 
 ## Architecture
 
@@ -66,6 +66,6 @@ export QBT_SNAPSHOTS="$PWD/build/screenshots"
 swift test --package-path src/mac -Xswiftc -warnings-as-errors
 ```
 
-The integration suite creates disposable profiles, binds the engines to loopback, disables peer discovery and port forwarding, and transfers generated data between two instances. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Rendering tests save light, dark and narrow previews of the transfer list. These checks do not exercise a public swarm or interactive window controls.
+The integration suite creates disposable profiles, binds the engines to loopback, disables peer discovery and port forwarding, and transfers generated data between two instances. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Rendering tests save light, dark and narrow previews, including a 260-point transfer list for the layout with both side panels open. These checks do not exercise a public swarm or interactive window controls.
 
 Before distributing a build, review the [release checklist](RELEASING.md). See [COPYING](../../COPYING) for the upstream license and OpenSSL exception. The icon uses the original [macOS monogram](../icons/qbittorrent_mac.svg).
