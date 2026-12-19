@@ -12,9 +12,18 @@ struct LibraryView: View {
     private static let minInspector: CGFloat = 310
     static let minimumWindowWidth = minSidebar + minTransfers + minInspector
 
+    @State private var availableWidth: CGFloat = 1140
+
     var body: some View {
-        GeometryReader { proxy in
-            splitView(width: proxy.size.width)
+        // Keep the split view's constraints stable during AppKit's sizing pass.
+        // Only react to a committed window width, never a proposed child size.
+        GeometryReader { _ in
+            splitView(width: availableWidth)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width.rounded(.down)
+        } action: { width in
+            availableWidth = max(Self.minimumWindowWidth, width)
         }
     }
 

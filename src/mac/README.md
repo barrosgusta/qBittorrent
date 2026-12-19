@@ -77,7 +77,7 @@ app="$PWD/build/macos/qBittorrent Swift.app"
 src/mac/Tools/verify-build.sh "$app"
 export QBT_TEST_ENGINE="$app/Contents/MacOS/qbt-engine"
 export QBT_SNAPSHOTS="$PWD/build/screenshots"
-swift test --package-path src/mac -Xswiftc -warnings-as-errors
+swift test --package-path src/mac --no-parallel -Xswiftc -warnings-as-errors
 ```
 
 The integration suite creates disposable profiles, binds two engines and a test tracker to loopback, and disables peer discovery and port forwarding. It retrieves magnet metadata before adding the transfer and verifies a generated payload byte for byte. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Other tests cover a 2,000-row synthetic library, helper reconnection, missing drives, folder selection and window resizing with the speed graph and inspector. Rendering tests save light, dark, narrow and compact previews. These checks do not exercise a public swarm or interactive window controls.

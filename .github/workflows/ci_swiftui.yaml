@@ -39,4 +39,4 @@ jobs:
         run: |
           export QBT_TEST_ENGINE="$PWD/build/macos/qBittorrent Swift.app/Contents/MacOS/qbt-engine"
           export QBT_SNAPSHOTS="$PWD/build/screenshots"
-          swift test --package-path src/mac -Xswiftc -warnings-as-errors
+          swift test --package-path src/mac --no-parallel -Xswiftc -warnings-as-errors

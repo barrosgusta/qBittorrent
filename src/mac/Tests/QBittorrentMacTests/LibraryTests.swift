@@ -135,6 +135,8 @@ private func sampleLibrary() throws -> Library {
         .frame(minWidth: LibraryView.minimumWindowWidth, minHeight: 520)
         .defaultAppStorage(defaults)
     let controller = NSHostingController(rootView: root)
+    // The test drives the window frame explicitly. Do not resize the host to its child.
+    controller.sizingOptions = []
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1140, height: 774),
         styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
