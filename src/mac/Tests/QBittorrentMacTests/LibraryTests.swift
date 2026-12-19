@@ -196,14 +196,18 @@ private func sampleLibrary() throws -> Library {
     library.showSpeeds = false
     try await settle()
     #expect(viewport.frame.height > graphHeight + 120)
+    // Measure the space actually occupied by the list, including any content insets.
+    // Both a native inspector and an inline split should reserve at least 310 points.
+    let frame = list.convert(list.bounds, to: controller.view)
+    #expect(frame.minX >= sidebar.frame.width - 1)
+    #expect(frame.maxX <= split.bounds.width + 1)
     if inspecting {
-        let detail = try #require(split.arrangedSubviews.last)
-        let inner = try #require(firstSplit(in: detail))
-        let inspector = try #require(inner.arrangedSubviews.last)
-        #expect(inspector.frame.width >= 310)
-        #expect(sidebar.frame.width + inspector.frame.width <= 770 - 280)
+        #expect(sidebar.frame.width == 180)
+        #expect(split.bounds.width - frame.maxX >= 309)
+        #expect(frame.width <= 281)
     } else {
         #expect(split.bounds.width - sidebar.frame.width >= 470)
+        #expect(frame.width >= 430)
     }
 
     window.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 800), display: true)

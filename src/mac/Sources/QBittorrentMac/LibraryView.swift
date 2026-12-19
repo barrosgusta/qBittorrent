@@ -76,35 +76,12 @@ struct LibraryView: View {
             .navigationSplitViewColumnWidth(
                 min: Self.minSidebar, ideal: min(220, sidebarLimit), max: sidebarLimit)
         } detail: {
-            VStack(spacing: 0) {
-                if let notice = library.notice {
-                    HStack {
-                        Label(notice, systemImage: "info.circle").font(.callout)
-                        Spacer()
-                        Button("Dismiss", systemImage: "xmark") { library.notice = nil }
-                            .labelStyle(.iconOnly).buttonStyle(.plain)
-                    }.padding(10).background(.bar)
-                }
-                switch library.section {
-                case .feeds: FeedsView(library: library)
-                case .log: LogView(library: library)
-                default: TransferTable(library: library)
-                }
-                Divider()
-                if library.showSpeeds {
-                    SpeedHistory(library: library)
-                    Divider()
-                }
-                StatusBar(library: library)
+            // Keep the table's intrinsic width out of the sidebar's layout negotiation.
+            GeometryReader { _ in
+                detailColumns(inspectorLimit: inspectorLimit)
             }
-            .frame(minWidth: Self.minTransfers, maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(library.section?.title ?? "All Transfers")
             .toolbar(id: "transfers.actions") { TransferToolbar(library: library, inspecting: $inspecting) }
-            .inspector(isPresented: $inspecting) {
-                InspectorView(library: library)
-                    .inspectorColumnWidth(
-                        min: Self.minInspector, ideal: min(350, inspectorLimit), max: inspectorLimit)
-            }
             .navigationSplitViewColumnWidth(min: preferredTransfers, ideal: 920)
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -137,6 +114,56 @@ struct LibraryView: View {
             Text(library.errorMessage ?? "")
         }
     }
+
+    @ViewBuilder
+    private func detailColumns(inspectorLimit: CGFloat) -> some View {
+        if #available(macOS 27.3, *) {
+            transfers
+                .inspector(isPresented: $inspecting) {
+                    InspectorView(library: library)
+                        .inspectorColumnWidth(
+                            min: Self.minInspector, ideal: min(350, inspectorLimit), max: inspectorLimit)
+                }
+        } else {
+            // Older SwiftUI runtimes can loop while propagating the minimum size
+            // of an inspector nested inside NavigationSplitView (macOS 27.0.1).
+            HSplitView {
+                transfers
+                if inspecting {
+                    InspectorView(library: library)
+                        .frame(
+                            minWidth: Self.minInspector, idealWidth: min(350, inspectorLimit),
+                            maxWidth: inspectorLimit, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    private var transfers: some View {
+        VStack(spacing: 0) {
+            if let notice = library.notice {
+                HStack {
+                    Label(notice, systemImage: "info.circle").font(.callout)
+                    Spacer()
+                    Button("Dismiss", systemImage: "xmark") { library.notice = nil }
+                        .labelStyle(.iconOnly).buttonStyle(.plain)
+                }.padding(10).background(.bar)
+            }
+            switch library.section {
+            case .feeds: FeedsView(library: library)
+            case .log: LogView(library: library)
+            default: TransferTable(library: library)
+            }
+            Divider()
+            if library.showSpeeds {
+                SpeedHistory(library: library)
+                Divider()
+            }
+            StatusBar(library: library)
+        }
+        .frame(minWidth: Self.minTransfers, maxWidth: .infinity, maxHeight: .infinity)
+    }
+
 }
 
 struct TransferTable: View {

@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var library = Library()
     @AppStorage("backgroundTransfers") private var background = false
+    @AppStorage("inspector") private var inspecting = false
     @AppStorage("noticeShown") private var accepted = false
     @Environment(\.openWindow) private var openWindow
 
@@ -83,7 +84,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .windowResizability(.contentMinSize)
         .commands {
             SidebarCommands()
-            InspectorCommands()
+            if #available(macOS 27.3, *) {
+                InspectorCommands()
+            } else {
+                CommandGroup(after: .sidebar) {
+                    Toggle("Inspector", isOn: $inspecting)
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                        .disabled(!library.ready)
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Create Torrent…", systemImage: "doc.badge.gearshape") { library.creator = true }
                     .keyboardShortcut("n").disabled(!library.ready || library.addition != nil)
