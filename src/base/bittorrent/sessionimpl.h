@@ -589,7 +589,7 @@ namespace BitTorrent
         void populateAdditionalTrackers();
         void enableIPFilter();
         void disableIPFilter();
-        void processTorrentShareLimits(TorrentImpl *torrent);
+        void processTorrentShareLimits(TorrentImpl *torrent, std::optional<qlonglong> finishedSeconds = std::nullopt);
         void populateExcludedFileNamesRegExpList();
         void prepareStartup();
         void handleLoadedResumeData(ResumeSessionContext *context);

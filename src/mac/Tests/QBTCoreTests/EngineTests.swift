@@ -24,6 +24,20 @@ private func makeProfile(_ profile: URL) throws {
     try ini.write(to: config.appending(path: "qBittorrent.ini"), atomically: true, encoding: .utf8)
 }
 
+private func seedFiles(in profile: URL) throws -> (URL, URL) {
+    let torrent = profile.appending(path: "Small file.torrent")
+    let payload = profile.appending(path: "Sample.txt")
+    // Private, trackerless, one-piece torrent containing the five bytes "hello".
+    let prefix = "d4:infod6:lengthi5e4:name10:Sample.txt12:piece lengthi16384e6:pieces20:"
+    let piece = Data([
+        0xaa, 0xf4, 0xc6, 0x1d, 0xdc, 0xc5, 0xe8, 0xa2, 0xda, 0xbe, 0xde, 0x0f, 0x3b, 0x48, 0x2c, 0xd9,
+        0xae, 0xa9, 0x43, 0x4d,
+    ])
+    try (Data(prefix.utf8) + piece + Data("7:privatei1eee".utf8)).write(to: torrent)
+    try Data("hello".utf8).write(to: payload)
+    return (torrent, payload)
+}
+
 private func waitFor(_ engine: Engine, matching predicate: ([Torrent]) -> Bool) async throws -> [Torrent] {
     for _ in 0..<100 {
         let items: [Torrent] = try await engine.call("torrents/info")
@@ -47,22 +61,50 @@ struct EngineTests {
         #expect(process.terminationStatus == 1)
     }
 
+    // One minute is the shortest positive rule. Keep this seed idle so that
+    // the engine cannot rely on peer activity to refresh its elapsed time.
+    @Test(.timeLimit(.minutes(2)))
+    func idleSeedingStopsAtTimeLimit() async throws {
+        let executable = URL(fileURLWithPath: try #require(helper))
+        let profile = URL(fileURLWithPath: "/tmp").appending(path: UUID().uuidString)
+        try makeProfile(profile)
+        defer { try? FileManager.default.removeItem(at: profile) }
+        let (torrent, payload) = try seedFiles(in: profile)
+        let engine = Engine()
+        try await engine.start(executable: executable, profile: profile)
+        do {
+            let result: AddResult = try await engine.call(
+                "torrents/add", ["savepath": profile.path], file: torrent)
+            let hash = try #require(result.addedTorrentIds.first)
+            _ = try await waitFor(engine) { $0.first?.status == "Seeding" }
+            try await engine.send(
+                "torrents/setShareLimits",
+                [
+                    "hashes": hash, "ratioLimit": "-1", "seedingTimeLimit": "1",
+                    "inactiveSeedingTimeLimit": "-1", "shareLimitsMode": "MatchAny",
+                    "shareLimitAction": "Stop",
+                ])
+            try await Task.sleep(for: .seconds(15))
+            let active: [Torrent] = try await engine.call("torrents/info")
+            #expect(active.first?.status == "Seeding")
+            try await Task.sleep(for: .seconds(60))
+            let stopped = try await waitFor(engine) { $0.first?.state == "stoppedUP" }
+            #expect(stopped.first?.id == hash)
+            #expect(try Data(contentsOf: payload) == Data("hello".utf8))
+        } catch {
+            await engine.stop()
+            throw error
+        }
+        await engine.stop()
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func transfers() async throws {
         let executable = URL(fileURLWithPath: try #require(helper))
         let profile = URL(fileURLWithPath: "/tmp").appending(path: UUID().uuidString)
         try makeProfile(profile)
         defer { try? FileManager.default.removeItem(at: profile) }
-        let torrent = profile.appending(path: "Small file.torrent")
-        let payload = profile.appending(path: "Sample.txt")
-        // Private, trackerless, one-piece torrent containing the five bytes "hello".
-        let prefix = "d4:infod6:lengthi5e4:name10:Sample.txt12:piece lengthi16384e6:pieces20:"
-        let piece = Data([
-            0xaa, 0xf4, 0xc6, 0x1d, 0xdc, 0xc5, 0xe8, 0xa2, 0xda, 0xbe, 0xde, 0x0f, 0x3b, 0x48, 0x2c, 0xd9,
-            0xae, 0xa9, 0x43, 0x4d,
-        ])
-        try (Data(prefix.utf8) + piece + Data("7:privatei1eee".utf8)).write(to: torrent)
-        try Data("hello".utf8).write(to: payload)
+        let (torrent, payload) = try seedFiles(in: profile)
         let engine = Engine()
         try await engine.start(executable: executable, profile: profile)
         do {

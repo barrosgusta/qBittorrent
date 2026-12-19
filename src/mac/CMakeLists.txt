@@ -1,5 +1,7 @@
 # Reuse the controller layer without linking the HTTP server or web assets.
 target_compile_definitions(qbt_app PRIVATE QBT_SWIFTUI)
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../base/bittorrent/sessionimpl.cpp"
+    TARGET_DIRECTORY qbt_base APPEND PROPERTY COMPILE_DEFINITIONS QBT_SWIFTUI)
 target_sources(qbt_app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/enginebridge.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../webui/api/apicontroller.cpp

@@ -687,8 +687,37 @@ SessionImpl::SessionImpl(QObject *parent)
         // We shouldn't iterate over `m_torrents` in the loop below
         // since `deleteTorrent()` modifies it indirectly
         const QHash<TorrentID, TorrentImpl *> torrents {m_torrents};
+#ifdef QBT_SWIFTUI
+        // An idle seed can go minutes without a libtorrent state change.
+        // Refresh only timed stop rules, in one call across the session thread.
+        std::vector<TorrentImpl *> timed;
+        std::vector<lt::torrent_status> statuses;
+        for (TorrentImpl *torrent : torrents)
+        {
+            if (torrent->isFinished() && !torrent->isStopped() && !torrent->isForced())
+            {
+                const ShareLimits limits = torrent->effectiveShareLimits();
+                if ((limits.action == ShareLimitAction::Stop)
+                        && ((limits.seedingTimeLimit >= 0) || (limits.inactiveSeedingTimeLimit >= 0)))
+                {
+                    timed.push_back(torrent);
+                    statuses.emplace_back().handle = torrent->nativeHandle();
+                    continue;
+                }
+            }
+            processTorrentShareLimits(torrent);
+        }
+
+        if (!statuses.empty())
+        {
+            m_nativeSession->refresh_torrent_status(&statuses);
+            for (std::size_t i = 0; i < statuses.size(); ++i)
+                processTorrentShareLimits(timed[i], lt::total_seconds(statuses[i].finished_duration));
+        }
+#else
         for (TorrentImpl *torrent : torrents)
             processTorrentShareLimits(torrent);
+#endif
     });
 
     initializeNativeSession();
@@ -2510,7 +2539,7 @@ void SessionImpl::postTorrentUpdates()
     m_nativeSession->post_torrent_updates(lt::status_flags_t::all() & ~lt::torrent_handle::query_accurate_download_counters);
 }
 
-void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent)
+void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent, const std::optional<qlonglong> finishedSeconds)
 {
     if (!torrent->isFinished() || torrent->isForced())
         return;
@@ -2525,6 +2554,11 @@ void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent)
         return;
     }
 
+    const qlonglong seedingTimeInMinutes = finishedSeconds.value_or(torrent->finishedTime()) / 60;
+    const qlonglong lastActivity = torrent->timeSinceActivity();
+    // A seed added from an existing file may never have exchanged payload.
+    const qlonglong inactiveSeedingTimeInMinutes = ((lastActivity < 0) && finishedSeconds)
+            ? seedingTimeInMinutes : (lastActivity / 60);
     bool reached = false;
     QString description;
 
@@ -2536,14 +2570,12 @@ void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent)
             reached = true;
             description = tr("Torrent reached the share ratio limit.");
         }
-        else if (const qlonglong seedingTimeInMinutes = torrent->finishedTime() / 60;
-            (shareLimits.seedingTimeLimit >= 0) && (seedingTimeInMinutes >= shareLimits.seedingTimeLimit))
+        else if ((shareLimits.seedingTimeLimit >= 0) && (seedingTimeInMinutes >= shareLimits.seedingTimeLimit))
         {
             reached = true;
             description = tr("Torrent reached the seeding time limit.");
         }
-        else if (const qlonglong inactiveSeedingTimeInMinutes = torrent->timeSinceActivity() / 60;
-            (shareLimits.inactiveSeedingTimeLimit >= 0) && (inactiveSeedingTimeInMinutes >= shareLimits.inactiveSeedingTimeLimit))
+        else if ((shareLimits.inactiveSeedingTimeLimit >= 0) && (inactiveSeedingTimeInMinutes >= shareLimits.inactiveSeedingTimeLimit))
         {
             reached = true;
             description = tr("Torrent reached the inactive seeding time limit.");
@@ -2559,13 +2591,11 @@ void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent)
         {
             reached = false;
         }
-        else if (const qlonglong seedingTimeInMinutes = torrent->finishedTime() / 60;
-            (shareLimits.seedingTimeLimit >= 0) && (seedingTimeInMinutes < shareLimits.seedingTimeLimit))
+        else if ((shareLimits.seedingTimeLimit >= 0) && (seedingTimeInMinutes < shareLimits.seedingTimeLimit))
         {
             reached = false;
         }
-        else if (const qlonglong inactiveSeedingTimeInMinutes = torrent->timeSinceActivity() / 60;
-            (shareLimits.inactiveSeedingTimeLimit >= 0) && (inactiveSeedingTimeInMinutes < shareLimits.inactiveSeedingTimeLimit))
+        else if ((shareLimits.inactiveSeedingTimeLimit >= 0) && (inactiveSeedingTimeInMinutes < shareLimits.inactiveSeedingTimeLimit))
         {
             reached = false;
         }
