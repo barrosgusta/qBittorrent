@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("qBittorrent Swift", id: "transfers") {
+        Window("qBittorrent", id: "transfers") {
             Group {
                 if !accepted {
                     WelcomeView(accepted: $accepted)
@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Settings { PreferencesView(library: library) }
-        MenuBarExtra("qBittorrent Swift", systemImage: "arrow.up.arrow.down.circle", isInserted: $background)
+        MenuBarExtra("qBittorrent", systemImage: "arrow.up.arrow.down.circle", isInserted: $background)
         {
             if let stats = library.stats, library.ready {
                 Text("↓ \(rate(stats.dlInfoSpeed))    ↑ \(rate(stats.upInfoSpeed))")
@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .disabled(!library.ready || library.torrents.isEmpty)
             SettingsLink { Text("Settings…") }
             Divider()
-            Button("Quit qBittorrent Swift") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            Button("Quit qBittorrent") { NSApp.terminate(nil) }.keyboardShortcut("q")
         }
     }
 }
@@ -156,7 +156,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 18) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
-            Text("Welcome to qBittorrent Swift").font(.largeTitle.bold())
+            Text("Welcome to qBittorrent").font(.largeTitle.bold())
             Text(
                 "This build keeps its own library and settings. You can choose a download folder when adding a torrent."
             )

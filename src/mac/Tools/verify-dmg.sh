@@ -31,19 +31,19 @@ diff -u - <(cd "$volume" && ls -1A | LC_ALL=C sort) <<'FILES'
 .VolumeIcon.icns
 .background.tiff
 Applications
-qBittorrent Swift.app
+qBittorrent.app
 FILES
 python3 - "$volume/.DS_Store" <<'PY'
 from ds_store import DSStore
 import sys
 
 with DSStore.open(sys.argv[1], "r") as layout:
-    app = layout["qBittorrent Swift.app"]["Iloc"]
+    app = layout["qBittorrent.app"]["Iloc"]
     folder = layout["Applications"]["Iloc"]
     if not (app == (155, 188) and folder == (465, 188) and layout["."]["icvp"]["iconSize"] == 108):
         raise SystemExit("Finder icons do not line up with the install arrow.")
 PY
-name="qBittorrent Swift.app"
+name="qBittorrent.app"
 "$tools/verify-build.sh" "$volume/$name"
 ditto "$volume/$name" "$work/$name"
 diff -qr --no-dereference "$app" "$work/$name"

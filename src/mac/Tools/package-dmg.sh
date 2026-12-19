@@ -9,7 +9,7 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd -P)
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-name="qBittorrent-Swift-$version-macOS-arm64.dmg"
+name="qBittorrent-$version-macOS-arm64.dmg"
 for file in "$out/$name" "$out/$name.sha256"; do
     if [[ -e "$file" || -L "$file" ]]; then
         echo "Refusing to overwrite $file." >&2
@@ -20,9 +20,9 @@ work=$(mktemp -d "$out/.dmg.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work/tmp/"
 mkdir "$TMPDIR"
-ditto --noextattr --norsrc "$app" "$work/qBittorrent Swift.app"
+ditto --noextattr --norsrc "$app" "$work/qBittorrent.app"
 xcrun swift "$root/Packaging/DiskBackground.swift" "$work"
-dmgbuild -s "$root/Packaging/dmg.py" -D "stage=$work" "qBittorrent Swift" "$work/$name"
+QBT_DMG_STAGE="$work" dmgbuild -s "$root/Packaging/dmg.py" "qBittorrent" "$work/$name"
 sign=(codesign -s "${SIGN_IDENTITY:--}" -i io.github.barrosgusta.QBittorrentSwift.dmg)
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then sign+=(--timestamp); fi
 "${sign[@]}" "$work/$name"

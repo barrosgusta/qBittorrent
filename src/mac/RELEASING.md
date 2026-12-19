@@ -16,10 +16,10 @@ src/mac/build.sh "$out"
 python3 -m venv "$out/tools"
 source "$out/tools/bin/activate"
 python -m pip install -r src/mac/Packaging/requirements.txt
-src/mac/Tools/package-dmg.sh "$out/qBittorrent Swift.app" "$out"
+src/mac/Tools/package-dmg.sh "$out/qBittorrent.app" "$out"
 (cd "$out" && shasum -a 256 -c *.dmg.sha256)
 ```
 
-The script reads the version from the built app, refuses to overwrite a previous release, generates standard and Retina backgrounds and signs the DMG. It mounts the image read-only, checks Finder icon locations and the Applications shortcut, and verifies signatures and contents after copying the app into a temporary folder. It never writes to /Applications. With the virtual environment active, repeat verification with `src/mac/Tools/verify-dmg.sh "$out"/*.dmg "$out/qBittorrent Swift.app"`.
+The script reads the version from the built app, refuses to overwrite a previous release, generates standard and Retina backgrounds and signs the DMG. It mounts the image read-only, checks Finder icon locations and the Applications shortcut, and verifies signatures and contents after copying the app into a temporary folder. It never writes to /Applications. With the virtual environment active, repeat verification with `src/mac/Tools/verify-dmg.sh "$out"/*.dmg "$out/qBittorrent.app"`.
 
 Before publication, open the DMG in Finder. Confirm the arrow points from the app to Applications and both labels fit. Test an installed copy with an isolated account, including watched imports, seeding rules and disconnecting a disposable volume. Verify that a different volume at the same path does not resume transfers. If signing, notarization or stapling changes the image, repeat verification and regenerate the checksum from the final bytes.

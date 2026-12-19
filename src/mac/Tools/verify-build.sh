@@ -6,13 +6,17 @@ sdk=$(xcrun --sdk macosx --show-sdk-version)
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$contents/Info.plist")
 codesign --verify --strict --deep "$1"
 test "$minimum" = 27.0
+for key in CFBundleName CFBundleDisplayName CFBundleExecutable; do
+    test "$(plutil -extract "$key" raw "$contents/Info.plist")" = qBittorrent
+done
+test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = io.github.barrosgusta.QBittorrentSwift
 test "${sdk%%.*}" -ge 27
 test -s "$contents/Resources/Assets.car"
 test -s "$contents/Resources/QBittorrent.icns"
 test "$(plutil -extract CFBundleIconName raw "$contents/Info.plist")" = QBittorrent
 test -s "$contents/PlugIns/tls/libqsecuretransportbackend.dylib"
 test -s "$contents/PlugIns/sqldrivers/libqsqlite.dylib"
-for binary in "$contents/MacOS/"{QBittorrentMac,qbt-engine}; do
+for binary in "$contents/MacOS/"{qBittorrent,qbt-engine}; do
     test "$(lipo -archs "$binary")" = arm64
     metadata=$(xcrun vtool -arch arm64 -show-build "$binary")
     linked=$(awk '$1=="sdk" {print $2}' <<<"$metadata")

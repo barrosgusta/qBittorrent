@@ -6,7 +6,7 @@ root=$(cd ../.. && pwd -P)
 out=${1:-"$root/build/macos"}
 mkdir -p "$out"
 out=$(cd "$out" && pwd -P)
-app="$out/qBittorrent Swift.app"
+app="$out/qBittorrent.app"
 if [[ -e "$app" || -L "$app" ]]; then
     echo "Choose a fresh output directory to keep the previous bundle intact." >&2
     exit 1
@@ -39,7 +39,7 @@ for plugin in tls/libqsecuretransportbackend.dylib sqldrivers/libqsqlite.dylib n
     cp "$plugins/$plugin" "$contents/PlugIns/$plugin"
 done
 mv "$contents/MacOS/qbittorrent-nox" "$contents/MacOS/qbt-engine"
-cp "$bin/QBittorrentMac" "$contents/MacOS/"
+cp "$bin/QBittorrentMac" "$contents/MacOS/qBittorrent"
 cp Packaging/Info.plist "$contents/"
 cp "$root"/{COPYING,COPYING.GPLv2,COPYING.GPLv3,AUTHORS} "$resources/"
 xcrun actool --output-format human-readable-text --notices --warnings --platform macosx \

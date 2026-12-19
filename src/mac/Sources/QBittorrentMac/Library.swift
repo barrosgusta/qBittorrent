@@ -53,6 +53,7 @@ final class Library {
     private let helper: URL?
 
     init(
+        // Keep the dedicated profile from 0.1 and 0.2 across the display name change.
         profile: URL = URL.applicationSupportDirectory.appending(path: "qBittorrent Swift"),
         helper: URL? = nil
     ) {
@@ -207,7 +208,7 @@ final class Library {
                         .deletingLastPathComponent().deletingLastPathComponent()
                         .deletingLastPathComponent().deletingLastPathComponent()
                     executable = repo.appending(
-                        path: "build/macos/qBittorrent Swift.app/Contents/MacOS/qbt-engine")
+                        path: "build/macos/qBittorrent.app/Contents/MacOS/qbt-engine")
                 }
             #endif
             try await engine.start(executable: helper ?? executable, profile: profile)

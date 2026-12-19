@@ -3,8 +3,8 @@
 
 import os
 
-stage = defines["stage"]
-app = os.path.join(stage, "qBittorrent Swift.app")
+stage = os.environ["QBT_DMG_STAGE"]
+app = os.path.join(stage, "qBittorrent.app")
 format = "UDZO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
@@ -13,4 +13,4 @@ background = os.path.join(stage, "background.png")
 window_rect = ((220, 160), (620, 360))
 icon_size = 108
 text_size = 14
-icon_locations = {"qBittorrent Swift.app": (155, 188), "Applications": (465, 188)}
+icon_locations = {"qBittorrent.app": (155, 188), "Applications": (465, 188)}

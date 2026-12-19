@@ -338,7 +338,7 @@ Application::Application(int &argc, char **argv)
     if (m_commandLineArgs.profileDir.isEmpty() || m_commandLineArgs.shouldDaemonize
         || !m_commandLineArgs.confirmLegalNotice)
     {
-        throw RuntimeError(u"Open qBittorrent Swift to start the transfer engine."_s);
+        throw RuntimeError(u"Open qBittorrent to start the transfer engine."_s);
     }
 #endif
 

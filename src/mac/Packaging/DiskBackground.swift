@@ -38,7 +38,7 @@ for scale in [1, 2] {
             arc.stroke()
         }
     }
-    label("Install qBittorrent Swift", top: 32, size: 27, weight: .bold, color: ink)
+    label("Install qBittorrent", top: 32, size: 27, weight: .bold, color: ink)
     label("Drag the app to Applications.", top: 73, size: 16, weight: .regular, color: ink)
     let arrow = NSBezierPath()
     arrow.move(to: NSPoint(x: 282, y: 172))

@@ -1,10 +1,10 @@
-# qBittorrent Swift
+# qBittorrent
 
 Version 0.3.0 is an experimental Apple silicon client for macOS 27. The SwiftUI app has its own bundle identifier and a separate engine profile in `~/Library/Application Support/qBittorrent Swift/`. It does not import an existing qBittorrent session. Choose a separate destination if you already have another copy of the same download running.
 
 ## Installing a release
 
-Open `qBittorrent-Swift-0.3.0-macOS-arm64.dmg` and drag **qBittorrent Swift** onto **Applications**. Eject the disk image, then open the app from Applications. Quit a running copy before updating. The Qt edition has a different name. Local builds are ad hoc signed and unnotarized, so macOS may block launch.
+Open `qBittorrent-0.3.0-macOS-arm64.dmg` and drag **qBittorrent** onto **Applications**. Eject the disk image, then open the app from Applications. Quit a running copy before updating. If Applications already contains another edition named qBittorrent.app, rename that copy first to keep both. The app retains the same bundle identifier and profile as the 0.2 preview. Local builds are ad hoc signed and unnotarized, so macOS may block launch.
 
 ## Using the app
 
@@ -70,7 +70,7 @@ export CMAKE_PREFIX_PATH="$QT_ROOT_DIR:$(brew --prefix libtorrent-rasterbar):$(b
 src/mac/build.sh
 ```
 
-The result is `build/macos/qBittorrent Swift.app`. Run it directly. The script refuses to overwrite an existing app. Pass a new absolute output directory to keep multiple builds. Set `QBT_ENGINE_BUILD` to reuse a compatible CMake build directory and `JOBS` to adjust C++ parallelism.
+The result is `build/macos/qBittorrent.app`. Run it directly. The script refuses to overwrite an existing app. Pass a new absolute output directory to keep multiple builds. Set `QBT_ENGINE_BUILD` to reuse a compatible CMake build directory and `JOBS` to adjust C++ parallelism.
 
 Open [Package.swift](Package.swift) in Xcode and select the **QBittorrentMac** scheme. Run the packaging script once before debugging. Debug builds look for the packaged helper in the default output directory. For a custom output directory, set the scheme's `QBT_ENGINE_PATH` to the full path of `Contents/MacOS/qbt-engine` inside that bundle. The release app only uses its bundled helper.
 
@@ -87,7 +87,7 @@ The CMake option `SWIFTUI=ON` adds a small bridge to the headless app. It dispat
 Run these commands from the repository root after packaging. Omitting the environment variables skips the corresponding integration or rendering tests.
 
 ```sh
-app="$PWD/build/macos/qBittorrent Swift.app"
+app="$PWD/build/macos/qBittorrent.app"
 src/mac/Tools/verify-build.sh "$app"
 export QBT_TEST_ENGINE="$app/Contents/MacOS/qbt-engine"
 export QBT_SNAPSHOTS="$PWD/build/screenshots"
