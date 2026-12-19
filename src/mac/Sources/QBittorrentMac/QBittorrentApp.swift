@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     ProgressView("Restoring transfers…")
                 }
             }
-            .frame(minWidth: 770, minHeight: 520)
+            .frame(minWidth: LibraryView.minimumWindowWidth, minHeight: 520)
             .task(id: accepted) {
                 delegate.library = library
                 guard accepted else { return }

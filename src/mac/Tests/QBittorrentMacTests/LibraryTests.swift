@@ -65,7 +65,7 @@ private func sampleLibrary() throws -> Library {
     let folder = URL(fileURLWithPath: try #require(snapshots))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = NSApplication.shared
-    // A 770-point window can leave about 260 points for transfers with both side panels open.
+    // Exercise a width below the minimum transfer pane as an extra check for compact rows.
     for (name, width, height) in [
         ("light", 960, 374), ("dark", 960, 374), ("narrow", 550, 520), ("compact", 260, 464),
     ] {
@@ -101,4 +101,70 @@ private func sampleLibrary() throws -> Library {
         #expect(view.bounds.width >= CGFloat(width))
         window.close()
     }
+}
+
+@Test(arguments: [false, true])
+@MainActor func libraryLimitsSidebarDuringResize(inspecting: Bool) async throws {
+    _ = NSApplication.shared
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(inspecting, forKey: "inspector")
+    let library = Library()
+    library.ready = true
+    let root = LibraryView(library: library)
+        .frame(minWidth: LibraryView.minimumWindowWidth, minHeight: 520)
+        .defaultAppStorage(defaults)
+    let controller = NSHostingController(rootView: root)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1140, height: 774),
+        styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentViewController = controller
+    defer { window.close() }
+
+    func firstSplit(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView { return split }
+        for child in view.subviews {
+            if let split = firstSplit(in: child) { return split }
+        }
+        return nil
+    }
+
+    @MainActor func settle() async throws {
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        window.layoutIfNeeded()
+    }
+
+    window.setFrame(NSRect(x: 0, y: 0, width: 1140, height: 774), display: true)
+    try await settle()
+    let split = try #require(firstSplit(in: controller.view))
+    let sidebar = try #require(split.arrangedSubviews.first)
+
+    // The previous layout allowed a 1,059-point sidebar and only 81 points for transfers.
+    split.setPosition(1059, ofDividerAt: 0)
+    try await settle()
+    #expect(sidebar.frame.width == 300)
+    #expect(split.bounds.width == 1140)
+
+    window.setFrame(NSRect(x: 0, y: 0, width: 770, height: 580), display: true)
+    try await settle()
+    #expect(split.bounds.width == 770)
+    #expect((180...300).contains(sidebar.frame.width))
+    if inspecting {
+        let detail = try #require(split.arrangedSubviews.last)
+        let inner = try #require(firstSplit(in: detail))
+        let inspector = try #require(inner.arrangedSubviews.last)
+        #expect(inspector.frame.width >= 310)
+        #expect(sidebar.frame.width + inspector.frame.width <= 770 - 280)
+    } else {
+        #expect(split.bounds.width - sidebar.frame.width >= 470)
+    }
+
+    window.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 800), display: true)
+    try await settle()
+    split.setPosition(150, ofDividerAt: 0)
+    try await settle()
+    #expect(sidebar.frame.width == 180)
 }

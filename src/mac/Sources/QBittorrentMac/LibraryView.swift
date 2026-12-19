@@ -6,8 +6,30 @@ struct LibraryView: View {
     @Bindable var library: Library
     @AppStorage("inspector") private var inspecting = false
 
+    private static let minSidebar: CGFloat = 180
+    private static let maxSidebar: CGFloat = 300
+    private static let minTransfers: CGFloat = 280
+    private static let minInspector: CGFloat = 310
+    static let minimumWindowWidth = minSidebar + minTransfers + minInspector
+
     var body: some View {
-        NavigationSplitView {
+        GeometryReader { proxy in
+            splitView(width: proxy.size.width)
+        }
+    }
+
+    private func splitView(width: CGFloat) -> some View {
+        // Reserve 400 points for transfers when possible. As the window narrows,
+        // shrink the inspector, then the sidebar, before using the compact transfer width.
+        let preferredTransfers: CGFloat = 400
+        let sideSpace = width - preferredTransfers
+        let sidebarLimit =
+            inspecting
+            ? min(Self.maxSidebar, max(Self.minSidebar, sideSpace - Self.minInspector))
+            : Self.maxSidebar
+        let inspectorLimit = min(560, max(Self.minInspector, sideSpace - Self.maxSidebar))
+
+        return NavigationSplitView {
             List(selection: $library.section) {
                 Section("Library") {
                     ForEach(StatusFilter.allCases) { filter in
@@ -36,10 +58,14 @@ struct LibraryView: View {
                     Label("RSS Feeds", systemImage: "dot.radiowaves.left.and.right").tag(SectionChoice.feeds)
                     Label("Execution Log", systemImage: "list.bullet.rectangle").tag(SectionChoice.log)
                 }
-            }.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
-                .searchable(text: $library.query, placement: .sidebar, prompt: "Search")
-                .onChange(of: library.section) { library.selection = [] }
-                .onChange(of: library.query) { library.selection.formIntersection(library.visible.map(\.id)) }
+            }
+            .listStyle(.sidebar)
+            .searchable(text: $library.query, placement: .sidebar, prompt: "Search")
+            .onChange(of: library.section) { library.selection = [] }
+            .onChange(of: library.query) { library.selection.formIntersection(library.visible.map(\.id)) }
+            // Apply this outside searchable so the split view receives the width limits.
+            .navigationSplitViewColumnWidth(
+                min: Self.minSidebar, ideal: min(220, sidebarLimit), max: sidebarLimit)
         } detail: {
             VStack(spacing: 0) {
                 switch library.section {
@@ -50,12 +76,15 @@ struct LibraryView: View {
                 Divider()
                 StatusBar(library: library)
             }
+            .frame(minWidth: Self.minTransfers, maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(library.section?.title ?? "All Transfers")
             .toolbar(id: "transfers.actions") { TransferToolbar(library: library, inspecting: $inspecting) }
             .inspector(isPresented: $inspecting) {
                 InspectorView(library: library)
-                    .inspectorColumnWidth(min: 310, ideal: 350, max: 560)
+                    .inspectorColumnWidth(
+                        min: Self.minInspector, ideal: min(350, inspectorLimit), max: inspectorLimit)
             }
+            .navigationSplitViewColumnWidth(min: preferredTransfers, ideal: 920)
         }
         .dropDestination(for: URL.self) { urls, _ in
             for url in urls { library.receive(url) }
