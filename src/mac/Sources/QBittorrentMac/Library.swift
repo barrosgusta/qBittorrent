@@ -14,6 +14,8 @@ enum Editor: Identifiable {
     case rename(Torrent)
     case tags([Torrent])
     case category
+    case categoryFolder(String)
+    case limits([Torrent])
     case tracker(Torrent)
     case peer(Torrent)
     case feed
@@ -23,6 +25,8 @@ enum Editor: Identifiable {
         case .rename: "Rename Torrent"
         case .tags: "Set Tags"
         case .category: "New Category"
+        case .categoryFolder: "Category Folder"
+        case .limits: "Seeding Limits"
         case .tracker: "Add Tracker"
         case .peer: "Add Peer"
         case .feed: "Add RSS Feed"
@@ -40,6 +44,11 @@ enum Editor: Identifiable {
 @MainActor @Observable
 final class Library {
     let engine = Engine()
+    let storage: Storage
+    var batch: ImportBatch?
+    var scanning = false
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    var categoryPaths = [String: String]()
     private let profile: URL
     private let helper: URL?
 
@@ -48,6 +57,7 @@ final class Library {
         helper: URL? = nil
     ) {
         self.profile = profile
+        storage = Storage(profile: profile)
         self.helper = helper
     }
 
@@ -85,7 +95,7 @@ final class Library {
     var creator = false
     var editor: Editor?
     var removal: [Torrent] = []
-    var pending: [URL] = []
+    var pending: [(url: URL, category: String, start: Bool?)] = []
     var sortOrder = [KeyPathComparator(\Torrent.addedOn, order: .reverse)] { didSet { rebuildVisible() } }
     private var refreshing = false
 
@@ -103,6 +113,12 @@ final class Library {
 
     func startMonitoring() {
         guard monitor == nil, !shuttingDown else { return }
+        watcher = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.scanFolders()
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            }
+        }
         monitor = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, !self.shuttingDown else { return }
@@ -119,6 +135,8 @@ final class Library {
 
     func shutdown() async {
         shuttingDown = true
+        watcher?.cancel()
+        watcher = nil
         monitor?.cancel()
         monitor = nil
         ready = false
@@ -141,7 +159,35 @@ final class Library {
 
     func resume() async {
         guard !shuttingDown, monitor != nil else { return }
-        if ready { await refresh(reset: true) } else { await retry() }
+        if ready {
+            await volumesChanged()
+            await refresh(reset: true)
+        } else {
+            await retry()
+        }
+    }
+
+    func volumeLeaving(_ path: String) async {
+        let ids = storage.disconnect(path, rows: torrents)
+        guard ready, !ids.isEmpty else { return }
+        do {
+            try await engine.send("torrents/stop", ["hashes": ids.joined(separator: "|")])
+            notice = "Waiting for the original drive to reconnect. \(storage.waiting) transfers on hold."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func volumesChanged() async {
+        let prior = storage.volumes
+        let mounted = VolumeRecovery.mounted()
+        for (path, id) in prior where mounted[path] != id { await volumeLeaving(path) }
+        storage.refreshMounts(mounted)
+        let ids = storage.resumable(torrents)
+        guard ready, !ids.isEmpty else { return }
+        do {
+            try await engine.send("torrents/start", ["hashes": ids.joined(separator: "|")])
+            storage.forget(ids)
+            notice = "Drive reconnected. Restarting \(ids.count) transfers."
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func connect() async {
@@ -172,6 +218,7 @@ final class Library {
             apply(snapshot)
             reconnectAttempts = 0
             ready = true
+            await volumesChanged()
             presentNext()
         } catch {
             await disconnected(error)
@@ -187,7 +234,10 @@ final class Library {
                 self.pendingSelection = nil
             }
         }
-        if categories != snapshot.categories { categories = snapshot.categories }
+        if categoryPaths != snapshot.categoryPaths {
+            categoryPaths = snapshot.categoryPaths
+            categories = snapshot.categories
+        }
         if stats != snapshot.stats { stats = snapshot.stats }
         if alternate != snapshot.alternate { alternate = snapshot.alternate }
         recordSpeed(snapshot.stats)
@@ -241,8 +291,17 @@ final class Library {
 
     func act(_ action: String, on rows: [Torrent], _ params: [String: String] = [:]) {
         guard !rows.isEmpty else { return }
+        var ids = rows.map(\.id)
+        if ["stop", "delete", "setLocation"].contains(action) { storage.forget(ids) }
+        if ["start", "setForceStart"].contains(action) {
+            ids.removeAll { storage.waitingForDrive($0) }
+            if ids.count < rows.count {
+                notice = "Transfers waiting for a drive will start when it reconnects."
+            }
+            guard !ids.isEmpty else { return }
+        }
         var arguments = params
-        arguments["hashes"] = rows.map(\.id).joined(separator: "|")
+        arguments["hashes"] = ids.joined(separator: "|")
         perform("torrents/" + action, arguments)
     }
 
@@ -254,15 +313,19 @@ final class Library {
             errorMessage = "Choose a .torrent file, magnet link or HTTP URL."
             return
         }
-        pending.append(url)
+        pending.append((url, "", nil))
         presentNext()
     }
 
     func presentNext() {
-        guard ready, let preferences, addition == nil, !creator, editor == nil, removal.isEmpty,
+        guard ready, let preferences, addition == nil, batch == nil, !creator, editor == nil, removal.isEmpty,
             !pending.isEmpty
         else { return }
-        addition = Addition(preferences: preferences, url: pending.removeFirst())
+        let next = pending.removeFirst()
+        var draft = Addition(preferences: preferences, url: next.url)
+        draft.chooseCategory(next.category, paths: categoryPaths, defaultFolder: preferences.savePath)
+        if let start = next.start { draft.start = start }
+        addition = draft
     }
 
     func addLink() {
@@ -274,7 +337,7 @@ final class Library {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "torrent") ?? .data]
         panel.allowsMultipleSelection = true
-        if panel.runModal() == .OK { panel.urls.forEach { receive($0) } }
+        if panel.runModal() == .OK { receive(panel.urls) }
     }
 
     func move(_ rows: [Torrent]) {

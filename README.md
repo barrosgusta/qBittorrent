@@ -1,6 +1,8 @@
 # qBittorrent Swift for macOS
 
-**Version 0.2.0** is a native SwiftUI preview for **macOS 27 on Apple silicon**. Preview files from magnet links, choose folders, follow live transfer speeds and inspect piece availability. It runs the qBittorrent engine in a separate process with its own profile. The existing Qt desktop and WebUI build options remain available.
+**Version 0.3.0** is a native SwiftUI preview for **macOS 27 on Apple silicon**. Import torrents in batches, watch folders, choose category destinations and set seeding limits. It runs the qBittorrent engine in a separate process with its own profile. The existing Qt desktop and WebUI build options remain available.
+
+Open the release DMG and drag **qBittorrent Swift** to **Applications**. The Qt app can stay installed. Local builds are ad hoc signed and unnotarized.
 
 **[Build and test the native app](src/mac/README.md)** · [Open the Swift package](src/mac/Package.swift) · [Dark mode](src/mac/docs/dark.png) · [Compact layout](src/mac/docs/narrow.png)
 

@@ -55,7 +55,17 @@ struct AddView: View {
                 }
                 GridRow {
                     Text("Category")
-                    Picker("Category", selection: $draft.category) {
+                    Picker(
+                        "Category",
+                        selection: Binding(
+                            get: { draft.category },
+                            set: {
+                                draft.chooseCategory(
+                                    $0, paths: library.categoryPaths,
+                                    defaultFolder: library.preferences?.savePath ?? draft.destination)
+                            }
+                        )
+                    ) {
                         Text("Uncategorized").tag("")
                         ForEach(library.categories, id: \.self) { Text($0).tag($0) }
                     }.labelsHidden()
@@ -64,6 +74,10 @@ struct AddView: View {
                     Text("Tags")
                     TextField("Comma-separated tags", text: $draft.tags)
                 }
+            }
+            if let temporary = draft.temporaryFolder {
+                Label("Incomplete files in \(temporary)", systemImage: "folder.badge.clock").font(.caption)
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             HStack(spacing: 20) {
                 Toggle("Start torrent", isOn: $draft.start)
@@ -191,6 +205,7 @@ struct AddView: View {
             do {
                 destination = await Destination.inspect(draft.destination)
                 guard destination?.problem == nil, !insufficientSpace, duplicate == nil else { return }
+                try await draft.checkStorage()
                 let result: AddResult = try await library.engine.call("torrents/add", draft.parameters)
                 guard result.failureCount == 0 && (result.successCount > 0 || result.pendingCount > 0) else {
                     throw EngineFailure.rejected("Could not add this torrent. Check the execution log.")

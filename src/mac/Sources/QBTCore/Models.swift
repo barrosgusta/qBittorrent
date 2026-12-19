@@ -14,6 +14,11 @@ package struct Torrent: Decodable, Identifiable, Equatable {
     package let progress, ratio: Double
     package let forceStart, seqDl, fLPiecePrio, hasMetadata: Bool
 
+    package let downloadPath: String?
+    package let ratioLimit: Double?
+    package let seedingTimeLimit, inactiveSeedingTimeLimit: Int?
+    package let shareLimitsMode, shareLimitAction: String?
+
     package var id: String { hash }
     package var tagNames: [String] {
         tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -111,6 +116,8 @@ package struct TransferStats: Decodable, Equatable {
 }
 
 package struct Preferences: Codable, Equatable {
+    package var tempPath: String
+    package var tempPathEnabled: Bool
     package var savePath: String
     package var addStoppedEnabled, addToTopOfQueue, preallocateAll, incompleteFilesExt: Bool
     package var listenPort, maxConnec, maxConnecPerTorrent: Int

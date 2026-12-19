@@ -11,14 +11,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let center = NSWorkspace.shared.notificationCenter
         for name in [
             NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification,
-            NSWorkspace.didUnmountNotification,
+            NSWorkspace.willUnmountNotification, NSWorkspace.didUnmountNotification,
         ] {
             center.addObserver(self, selector: #selector(resumeTransfers(_:)), name: name, object: nil)
         }
     }
 
     @objc private func resumeTransfers(_ notification: Notification) {
-        Task { await library?.resume() }
+        if notification.name == NSWorkspace.willUnmountNotification
+            || notification.name == NSWorkspace.didUnmountNotification,
+            let url = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
+        {
+            let departing = notification.name == NSWorkspace.willUnmountNotification
+            Task {
+                await library?.volumeLeaving(url.path)
+                if !departing { await library?.resume() }
+            }
+        } else {
+            Task { await library?.resume() }
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

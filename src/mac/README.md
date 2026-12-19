@@ -1,6 +1,10 @@
 # qBittorrent Swift
 
-Version 0.2.0 is an experimental Apple silicon client for macOS 27. The SwiftUI app has its own bundle identifier and a separate engine profile in `~/Library/Application Support/qBittorrent Swift/`. It does not import an existing qBittorrent session. Choose a separate destination if you already have another copy of the same download running.
+Version 0.3.0 is an experimental Apple silicon client for macOS 27. The SwiftUI app has its own bundle identifier and a separate engine profile in `~/Library/Application Support/qBittorrent Swift/`. It does not import an existing qBittorrent session. Choose a separate destination if you already have another copy of the same download running.
+
+## Installing a release
+
+Open `qBittorrent-Swift-0.3.0-macOS-arm64.dmg` and drag **qBittorrent Swift** onto **Applications**. Eject the disk image, then open the app from Applications. Quit a running copy before updating. The Qt edition has a different name. Local builds are ad hoc signed and unnotarized, so macOS may block launch.
 
 ## Using the app
 
@@ -22,6 +26,16 @@ Local torrent files open with a file tree. For a magnet link or HTTP(S) URL, cho
 
 Use the folder checkboxes or **All** and **None** to change the selection. The sheet compares the selected size with available space and flags inaccessible destinations. If the torrent already exists, **Show Transfer** takes you to the existing entry. Starting a torrent can upload its data to peers. Removal keeps downloaded data by default.
 
+Select multiple .torrent files using ⌘O or drop them together. Choose a category and start behavior, then use **Add Selected** for whole torrents or **Review Individually** to choose files inside each one. Review failed items in the list. A successful import stays in the library even if another item fails.
+
+### Storage and automation
+
+* Set a destination when creating a category, or Control-click a category in the sidebar and choose **Edit Download Folder**. Selecting that category during import fills in the destination. Existing downloads stay in place. Use **Move Files to…** to relocate them explicitly.
+* In **Settings → Storage**, choose a separate folder for incomplete downloads and click **Apply**. The app checks the available space for both folders when the selected size is known. Check the destinations section for unavailable folders.
+* Choose **Watch Folder…** to import existing and new .torrent files from a trusted folder while the app runs. The default is to add them stopped. Folder rules take effect immediately. A scan runs about every ten seconds and skips hidden files, subfolders, symlinks and files modified in the last two seconds. Original files stay in place. The app remembers imported names, sizes and modification times in its own profile. Removing a watch clears that history for the folder.
+* When a mounted drive with a volume UUID leaves, the app requests a stop for active transfers that depend on it. It requests a restart when all required volumes return at the same paths with the same UUIDs. Manually stopping a waiting transfer cancels automatic restart. An unexpected disconnect can still cause a disk error. Check the transfer before retrying.
+* Select transfers and choose **Seeding Limits…**. Use defaults, allow unlimited seeding, or stop when any or all selected ratio, elapsed time and inactivity limits are met. A custom stop rule keeps downloaded files.
+
 ### Monitoring transfers
 
 The [wide table](docs/light.png) switches to a [compact list](docs/narrow.png) at smaller widths. Control-click a column header to choose columns, including seeds, peers and uploaded bytes. The graph keeps up to five minutes of in-memory history. The solid blue line shows downloads and the dashed green line shows uploads. The [dark](docs/dark.png) and light previews use synthetic data.
@@ -33,7 +47,7 @@ Closing the last window quits the app unless you enable background transfers in 
 ### Current limits
 
 * This branch builds against the upstream development engine. Treat the port as a preview. Keep your working profile and resume files separate.
-* Search plugins, RSS auto-download rules, watched folders, advanced proxy and network settings, and the full Qt preferences and localization set remain outside this implementation. The SwiftUI labels are in English.
+* Search plugins, RSS auto-download rules, advanced proxy and network settings, and the full Qt preferences and localization set remain outside this implementation. The SwiftUI labels are in English.
 * A preview waits up to one minute for peers or the source. A direct link without metadata cannot be checked for required space in advance. The space estimate uses the full selected size, including any data already present.
 * Reconnecting restores the library. In-flight commands are never replayed automatically. Check the resulting state before retrying an interrupted action.
 * Local builds are ad hoc signed and unnotarized. There is no automatic updater or profile migration.
@@ -80,6 +94,6 @@ export QBT_SNAPSHOTS="$PWD/build/screenshots"
 swift test --package-path src/mac --no-parallel -Xswiftc -warnings-as-errors
 ```
 
-The integration suite creates disposable profiles, binds two engines and a test tracker to loopback, and disables peer discovery and port forwarding. It retrieves magnet metadata before adding the transfer and verifies a generated payload byte for byte. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Other tests cover a 2,000-row synthetic library, helper reconnection, missing drives, folder selection and window resizing with the speed graph and inspector. Rendering tests save light, dark, narrow and compact previews. These checks do not exercise a public swarm or interactive window controls.
+The integration suite creates disposable profiles, binds two engines and a test tracker to loopback, and disables peer discovery and port forwarding. It retrieves magnet metadata before adding the transfer and verifies a generated payload byte for byte. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Other tests cover a 2,000-row synthetic library, helper reconnection, watched imports, category folders, seeding rules, volume identity, folder selection and window resizing with the speed graph and inspector. Rendering tests save light, dark, narrow and compact previews. These checks do not exercise a public swarm or interactive window controls.
 
 Before distributing a build, review the [release checklist](RELEASING.md). See [COPYING](../../COPYING) for the upstream license and OpenSSL exception. The icon uses the original [macOS monogram](../icons/qbittorrent_mac.svg).

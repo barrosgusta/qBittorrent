@@ -50,6 +50,9 @@ struct LibraryView: View {
                 Section {
                     ForEach(library.categories, id: \.self) { name in
                         Label(name, systemImage: "folder").tag(SectionChoice.category(name))
+                            .contextMenu {
+                                Button("Edit Download Folder…") { library.editor = .categoryFolder(name) }
+                            }
                     }
                     Button("New Category…", systemImage: "plus") { library.editor = .category }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -85,7 +88,7 @@ struct LibraryView: View {
             .navigationSplitViewColumnWidth(min: preferredTransfers, ideal: 920)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            for url in urls { library.receive(url) }
+            library.receive(urls)
             return !urls.isEmpty
         }
         .sheet(item: $library.addition, onDismiss: library.presentNext) { item in
@@ -95,7 +98,14 @@ struct LibraryView: View {
             CreatorView(library: library)
         }
         .sheet(item: $library.editor, onDismiss: library.presentNext) { editor in
-            EditView(library: library, editor: editor)
+            if case .limits(let rows) = editor {
+                SeedingLimitsView(library: library, rows: rows)
+            } else {
+                EditView(library: library, editor: editor)
+            }
+        }
+        .sheet(item: $library.batch, onDismiss: library.presentNext) { batch in
+            BatchView(library: library, batch: batch)
         }
         .sheet(
             isPresented: Binding(get: { !library.removal.isEmpty }, set: { if !$0 { library.removal = [] } }),
@@ -189,7 +199,7 @@ struct TransferTable: View {
                             ViewThatFits(in: .horizontal) {
                                 details(torrent, showSize: true)
                                 details(torrent, showSize: false)
-                                Text(torrent.status)
+                                Text(status(torrent))
                             }
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,7 +217,7 @@ struct TransferTable: View {
                                 .font(.title3).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(torrent.name).lineLimit(1).truncationMode(.middle)
-                                Text(torrent.status).font(.caption).foregroundStyle(torrent.tint)
+                                Text(status(torrent)).font(.caption).foregroundStyle(torrent.tint)
                             }
                         }.padding(.vertical, 4)
                     }.width(min: 165, ideal: 230).customizationID("name")
@@ -291,9 +301,13 @@ struct TransferTable: View {
         }.width(105).customizationID("added").defaultVisibility(.hidden)
     }
 
+    private func status(_ torrent: Torrent) -> String {
+        library.storage.waitingForDrive(torrent.id) ? "Waiting for drive" : torrent.status
+    }
+
     private func details(_ torrent: Torrent, showSize: Bool) -> some View {
         HStack {
-            Text(torrent.status).foregroundStyle(torrent.tint)
+            Text(status(torrent)).foregroundStyle(torrent.tint)
             if showSize { Text(bytes(torrent.size)) }
             Spacer(minLength: 0)
             if torrent.dlspeed > 0 {

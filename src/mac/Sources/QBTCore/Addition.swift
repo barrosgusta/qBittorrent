@@ -6,6 +6,7 @@ package struct Addition: Identifiable {
     package var file: URL?
     package var source = ""
     package var destination: String
+    package let temporaryFolder: String?
     package var start: Bool
     package var name = ""
     package var category = ""
@@ -16,8 +17,33 @@ package struct Addition: Identifiable {
 
     package init(preferences: Preferences, url: URL? = nil) {
         destination = preferences.savePath
+        temporaryFolder = preferences.tempPathEnabled ? preferences.tempPath : nil
         start = !preferences.addStoppedEnabled
         if let url, url.isFileURL { file = url } else { source = url?.absoluteString ?? "" }
+    }
+
+    package mutating func chooseCategory(_ name: String, paths: [String: String], defaultFolder: String) {
+        category = name
+        let path = paths[name] ?? ""
+        if path.isEmpty {
+            destination = defaultFolder
+        } else if path.hasPrefix("/") {
+            destination = path
+        } else {
+            destination = URL(fileURLWithPath: defaultFolder).appending(path: path).standardizedFileURL.path
+        }
+    }
+
+    package func checkStorage() async throws {
+        for path in [destination, temporaryFolder].compactMap({ $0 }) {
+            let check = await Destination.inspect(path)
+            if let problem = check.problem {
+                throw EngineFailure.rejected("\(problem) (\(path))")
+            }
+            if let available = check.available, let selectedSize, selectedSize > available {
+                throw EngineFailure.rejected("Insufficient free space in \(path).")
+            }
+        }
     }
 
     package static func accepts(_ text: String) -> Bool {
@@ -82,6 +108,9 @@ package struct Addition: Identifiable {
             "savepath": destination, "rename": name, "category": category, "tags": tags,
             "sequentialDownload": String(sequential), "stopped": String(!start),
         ]
+        options["autoTMM"] = "false"
+        options["useDownloadPath"] = String(temporaryFolder != nil)
+        if let temporaryFolder { options["downloadPath"] = temporaryFolder }
         if let metadata {
             // Keep the original link as the cache key for v1 links to hybrid torrents.
             options["urls"] = file == nil ? link : metadata.hash

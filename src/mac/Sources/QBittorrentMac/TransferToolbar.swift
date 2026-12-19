@@ -94,6 +94,7 @@ struct TransferActions: View {
                 Button(name) { library.act("setCategory", on: rows, ["category": name]) }
             }
         }
+        Button("Seeding Limits…", systemImage: "timer") { library.editor = .limits(rows) }
         Button("Set Tags…", systemImage: "tag") { library.editor = .tags(rows) }
         Button("Move Files to…", systemImage: "folder") { library.move(rows) }
         Divider()

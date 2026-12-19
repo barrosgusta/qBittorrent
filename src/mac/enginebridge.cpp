@@ -51,7 +51,8 @@ private:
             u"info"_s, u"add"_s, u"parseMetadata"_s, u"fetchMetadata"_s, u"cancelFetchMetadata"_s,
             u"pieceStates"_s, u"pieceAvailability"_s, u"delete"_s, u"start"_s, u"stop"_s, u"recheck"_s,
             u"reannounce"_s, u"setForceStart"_s, u"rename"_s, u"setLocation"_s, u"files"_s, u"filePrio"_s,
-            u"trackers"_s, u"addTrackers"_s, u"addPeers"_s, u"categories"_s, u"createCategory"_s, u"setCategory"_s,
+            u"trackers"_s, u"addTrackers"_s, u"addPeers"_s, u"categories"_s, u"createCategory"_s,
+            u"editCategory"_s, u"setCategory"_s, u"setShareLimits"_s,
             u"setTags"_s, u"toggleSequentialDownload"_s, u"toggleFirstLastPiecePrio"_s,
             u"increasePrio"_s, u"decreasePrio"_s, u"topPrio"_s, u"bottomPrio"_s
         });

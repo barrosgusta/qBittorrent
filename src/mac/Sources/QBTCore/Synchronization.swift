@@ -13,6 +13,9 @@ struct TorrentPatch: Decodable {
     let size, dlspeed, upspeed, uploaded, downloaded, addedOn, eta: Int64?
     let numSeeds, numLeechs, priority: Int?
     let progress, ratio: Double?
+    let downloadPath, shareLimitsMode, shareLimitAction: String?
+    let ratioLimit: Double?
+    let seedingTimeLimit, inactiveSeedingTimeLimit: Int?
     let forceStart, seqDl, fLPiecePrio, hasMetadata: Bool?
 
     func merging(id: String, _ previous: Torrent?) throws -> Torrent {
@@ -41,7 +44,13 @@ struct TorrentPatch: Decodable {
             forceStart: required(forceStart ?? previous?.forceStart),
             seqDl: required(seqDl ?? previous?.seqDl),
             fLPiecePrio: required(fLPiecePrio ?? previous?.fLPiecePrio),
-            hasMetadata: required(hasMetadata ?? previous?.hasMetadata))
+            hasMetadata: required(hasMetadata ?? previous?.hasMetadata),
+            downloadPath: downloadPath ?? previous?.downloadPath,
+            ratioLimit: ratioLimit ?? previous?.ratioLimit,
+            seedingTimeLimit: seedingTimeLimit ?? previous?.seedingTimeLimit,
+            inactiveSeedingTimeLimit: inactiveSeedingTimeLimit ?? previous?.inactiveSeedingTimeLimit,
+            shareLimitsMode: shareLimitsMode ?? previous?.shareLimitsMode,
+            shareLimitAction: shareLimitAction ?? previous?.shareLimitAction)
     }
 }
 
@@ -71,12 +80,13 @@ struct MainData: Decodable {
     let serverState: TransferStatsPatch?
 
     // The dictionary key is the category name even for partial updates.
-    struct CategoryUpdate: Decodable {}
+    struct CategoryUpdate: Decodable { let savePath: String? }
 }
 
 package struct LibrarySnapshot: Sendable {
     package let rows: [Torrent]?
-    package let categories: [String]
+    package let categoryPaths: [String: String]
+    package var categories: [String] { categoryPaths.keys.sorted() }
     package let stats: TransferStats
     package let alternate: Bool
     package let fullUpdate: Bool
@@ -85,7 +95,7 @@ package struct LibrarySnapshot: Sendable {
 struct SyncState {
     private(set) var rid = 0
     private var rows = [String: Torrent]()
-    private var categories = Set<String>()
+    private var categories = [String: String]()
     private var stats: TransferStats?
     private var alternate = false
 
@@ -104,8 +114,10 @@ struct SyncState {
                 changed = true
             }
         }
-        categories.subtract(update.categoriesRemoved ?? [])
-        if let updates = update.categories { categories.formUnion(updates.keys) }
+        for name in update.categoriesRemoved ?? [] { categories.removeValue(forKey: name) }
+        for (name, options) in update.categories ?? [:] {
+            categories[name] = options.savePath ?? categories[name] ?? ""
+        }
         if let patch = update.serverState {
             stats = try patch.merging(stats)
             alternate = patch.useAltSpeedLimits ?? alternate
@@ -113,7 +125,7 @@ struct SyncState {
         guard let stats else { throw EngineFailure.invalidReply }
         rid = update.rid
         return LibrarySnapshot(
-            rows: changed ? Array(rows.values) : nil, categories: categories.sorted(),
+            rows: changed ? Array(rows.values) : nil, categoryPaths: categories,
             stats: stats, alternate: alternate, fullUpdate: full)
     }
 }

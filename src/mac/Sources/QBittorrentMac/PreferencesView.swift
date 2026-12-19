@@ -39,6 +39,9 @@ private struct SettingsForm: View {
                         }
                     }
                 }
+                Tab("Storage", systemImage: "externaldrive") {
+                    StorageSettings(library: library, draft: $draft)
+                }
                 Tab("Connection", systemImage: "network") {
                     Form {
                         number("Listening port", $draft.listenPort)
@@ -94,18 +97,32 @@ private struct SettingsForm: View {
                     Task {
                         defer { saving = false }
                         do {
-                            try await library.update(draft)
+                            let proposed = draft
+                            if proposed.savePath != library.preferences?.savePath,
+                                let problem = await Destination.inspect(proposed.savePath).problem
+                            {
+                                throw EngineFailure.rejected(problem)
+                            }
+                            if proposed.tempPathEnabled
+                                && (proposed.tempPath != library.preferences?.tempPath
+                                    || library.preferences?.tempPathEnabled != true),
+                                let problem = await Destination.inspect(proposed.tempPath).problem
+                            {
+                                throw EngineFailure.rejected(problem)
+                            }
+                            try await library.update(proposed)
                             if let saved = library.preferences { draft = saved }
                             error = nil
                         } catch { self.error = error.localizedDescription }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(!valid)
             }.padding().disabled(saving || library.preferences == draft)
-        }.frame(width: 525, height: 460)
+        }.frame(width: 580, height: 495)
     }
 
     var valid: Bool {
-        draft.savePath.hasPrefix("/") && (1...65535).contains(draft.listenPort)
+        draft.savePath.hasPrefix("/") && (!draft.tempPathEnabled || draft.tempPath.hasPrefix("/"))
+            && (1...65535).contains(draft.listenPort)
             && [
                 draft.maxConnec, draft.maxConnecPerTorrent, draft.maxActiveDownloads, draft.maxActiveUploads,
                 draft.maxActiveTorrents,

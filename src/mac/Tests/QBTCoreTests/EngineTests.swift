@@ -214,7 +214,11 @@ extension EngineTests {
             #expect(metadata.info.length == data.count)
             let beforeAdd: [Torrent] = try await receiver.call("torrents/info")
             #expect(beforeAdd.isEmpty)
-            var preview = Addition(preferences: settings)
+            var incoming: Preferences = try await receiver.call("app/preferences")
+            let temporary = root.appending(path: "Incomplete")
+            incoming.tempPath = temporary.path
+            incoming.tempPathEnabled = true
+            var preview = Addition(preferences: incoming)
             preview.source = magnet
             preview.metadata = metadata
             preview.destination = destination.path
@@ -230,8 +234,12 @@ extension EngineTests {
                     "hashes": hash, "peers": "127.0.0.1:\(settings.listenPort)",
                 ])
             #expect(peer[hash]?.added == 1)
-            _ = try await waitFor(receiver) { $0.first?.complete == true }
-            #expect(try Data(contentsOf: destination.appending(path: "Sample.bin")) == data)
+            let output = destination.appending(path: "Sample.bin")
+            _ = try await waitFor(receiver) {
+                $0.first?.complete == true && FileManager.default.fileExists(atPath: output.path)
+            }
+            #expect(try Data(contentsOf: output) == data)
+            #expect(!FileManager.default.fileExists(atPath: temporary.appending(path: "Sample.bin").path))
         } catch {
             await receiver.stop()
             await seeder.stop()

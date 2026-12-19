@@ -35,6 +35,13 @@ jobs:
           export CMAKE_PREFIX_PATH="$QT_ROOT_DIR:$CMAKE_PREFIX_PATH"
           src/mac/build.sh
           src/mac/Tools/verify-build.sh "build/macos/qBittorrent Swift.app"
+      - name: Create and verify the drag-to-Applications disk image
+        run: |
+          python3 -m venv build/dmg-tools
+          source build/dmg-tools/bin/activate
+          python -m pip install -r src/mac/Packaging/requirements.txt
+          src/mac/Tools/package-dmg.sh "build/macos/qBittorrent Swift.app" build/macos
+          (cd build/macos && shasum -a 256 -c *.dmg.sha256)
       - name: Run fixture, rendering and loopback tests
         run: |
           export QBT_TEST_ENGINE="$PWD/build/macos/qBittorrent Swift.app/Contents/MacOS/qbt-engine"
