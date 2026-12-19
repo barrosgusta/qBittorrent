@@ -32,12 +32,16 @@ struct TransferToolbar: CustomizableToolbarContent {
             }.disabled(rows.isEmpty).help("Transfer options")
         }.visibilityPriority(.high)
         ToolbarSpacer(.fixed)
+        ToolbarItem(id: "transfers.speed") {
+            Button("Transfer Speeds", systemImage: "chart.xyaxis.line") { library.showSpeeds.toggle() }
+                .help("Show or hide transfer speeds (⌥⌘S)")
+        }
         ToolbarItem(id: "transfers.inspector") {
             Toggle("Inspector", systemImage: "sidebar.right", isOn: $inspecting)
                 .help(inspecting ? "Hide inspector" : "Show inspector")
         }.visibilityPriority(.high)
         ToolbarItem(id: "transfers.refresh") {
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await library.refresh() } }
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await library.refresh(reset: true) } }
         }.defaultCustomization(.hidden)
         ToolbarItem(id: "transfers.settings") {
             SettingsLink { Label("Settings", systemImage: "gearshape") }
@@ -65,7 +69,12 @@ struct TransferActions: View {
         Divider()
         if rows.count == 1, let item = rows.first {
             Button("Show in Finder", systemImage: "folder") { item.reveal() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
             Button("Rename…", systemImage: "pencil") { library.editor = .rename(item) }
+            Button("Copy Name", systemImage: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.name, forType: .string)
+            }
             Button(item.seqDl ? "Stop Sequential Download" : "Download Sequentially") {
                 library.act("toggleSequentialDownload", on: rows)
             }

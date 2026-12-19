@@ -2,118 +2,6 @@
 import QBTCore
 import SwiftUI
 
-struct AddView: View {
-    let library: Library
-    @State var draft: Addition
-    @Environment(\.dismiss) private var dismiss
-    @State private var busy = false
-    @State private var failure: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Add Torrent").font(.title2.bold())
-            if let file = draft.file {
-                Label(draft.metadata?.info.name ?? file.lastPathComponent, systemImage: "doc")
-                    .lineLimit(1).truncationMode(.middle)
-                if let info = draft.metadata?.info {
-                    Text(
-                        "\(info.files.count - draft.skipped.count) of \(info.files.count) files · \(bytes(info.length)) total"
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
-                    List(info.files.indices, id: \.self) { index in
-                        HStack {
-                            Toggle(
-                                info.files[index].path,
-                                isOn: Binding(
-                                    get: { !draft.skipped.contains(index) },
-                                    set: { value in
-                                        if value {
-                                            draft.skipped.remove(index)
-                                        } else {
-                                            draft.skipped.insert(index)
-                                        }
-                                    }
-                                )
-                            ).lineLimit(1).truncationMode(.middle).help(info.files[index].path)
-                            Spacer()
-                            Text(bytes(info.files[index].length)).foregroundStyle(.secondary)
-                        }
-                    }.frame(height: 136).listStyle(.bordered)
-                } else if failure == nil {
-                    ProgressView().controlSize(.small)
-                }
-            } else {
-                TextField("Magnet link or torrent URL", text: $draft.source).textFieldStyle(.roundedBorder)
-            }
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-                GridRow {
-                    Text("Save to")
-                    FolderField(path: $draft.destination)
-                }
-                GridRow {
-                    Text("Name")
-                    TextField("Original name", text: $draft.name)
-                }
-                GridRow {
-                    Text("Category")
-                    Picker("Category", selection: $draft.category) {
-                        Text("Uncategorized").tag("")
-                        ForEach(library.categories, id: \.self) { Text($0).tag($0) }
-                    }.labelsHidden()
-                }
-                GridRow {
-                    Text("Tags")
-                    TextField("Comma-separated tags", text: $draft.tags)
-                }
-            }
-            Toggle("Start torrent", isOn: $draft.start)
-            Toggle("Download sequentially", isOn: $draft.sequential)
-            if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
-                Button("Add") { submit() }.keyboardShortcut(.defaultAction).disabled(busy || !draft.valid)
-            }
-        }.padding(24).frame(width: 530).interactiveDismissDisabled(busy)
-            .onDisappear {
-                if let hash = draft.metadata?.hash {
-                    Task { try? await library.engine.send("torrents/cancelFetchMetadata", ["source": hash]) }
-                }
-            }
-            .task {
-                guard let file = draft.file else { return }
-                do {
-                    let parsed: [Metadata] = try await library.engine.call(
-                        "torrents/parseMetadata", file: file)
-                    guard let first = parsed.first else { throw EngineFailure.invalidReply }
-                    if Task.isCancelled {
-                        try? await library.engine.send("torrents/cancelFetchMetadata", ["source": first.hash])
-                        return
-                    }
-                    draft.metadata = first
-                    draft.skipped = Set(
-                        first.info.files.indices.filter { first.info.files[$0].priority == 0 })
-                } catch { failure = error.localizedDescription }
-            }
-    }
-
-    func submit() {
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                let result: AddResult = try await library.engine.call("torrents/add", draft.parameters)
-                draft.metadata = nil
-                library.section = .transfers(.all)
-                library.query = ""
-                await library.refresh()
-                if !result.addedTorrentIds.isEmpty { library.selection = Set(result.addedTorrentIds) }
-                dismiss()
-            } catch { failure = error.localizedDescription }
-        }
-    }
-}
-
 struct FolderField: View {
     @Binding var path: String
     var body: some View {
@@ -172,7 +60,6 @@ struct EditView: View {
                         "torrents/setTags", ["hashes": rows.map(\.id).joined(separator: "|"), "tags": value])
                 case .category:
                     try await library.engine.send("torrents/createCategory", ["category": value])
-                    try await library.reloadMetadata()
                 case .tracker(let row):
                     try await library.engine.send("torrents/addTrackers", ["hash": row.id, "urls": value])
                 case .peer(let row):

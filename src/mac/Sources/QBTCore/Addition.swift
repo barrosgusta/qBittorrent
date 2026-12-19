@@ -26,7 +26,19 @@ package struct Addition: Identifiable {
         else { return false }
         if scheme == "magnet" {
             return url.queryItems?.contains {
-                $0.name.lowercased() == "xt" && ($0.value?.lowercased().hasPrefix("urn:bt") == true)
+                guard $0.name.lowercased() == "xt", let value = $0.value?.lowercased() else { return false }
+                if value.hasPrefix("urn:btih:") {
+                    let hash = value.dropFirst("urn:btih:".count)
+                    if hash.count == 32 {
+                        return hash.allSatisfy { ("a"..."z").contains($0) || ("2"..."7").contains($0) }
+                    }
+                    return hash.count == 40 && hash.allSatisfy(\.isHexDigit)
+                }
+                if value.hasPrefix("urn:btmh:1220") {
+                    let hash = value.dropFirst("urn:btmh:1220".count)
+                    return hash.count == 64 && hash.allSatisfy(\.isHexDigit)
+                }
+                return false
             } == true
         }
         return ["https", "http"].contains(scheme) && url.host?.isEmpty == false
@@ -34,9 +46,35 @@ package struct Addition: Identifiable {
 
     package var valid: Bool {
         guard destination.hasPrefix("/") else { return false }
-        if file == nil { return Self.accepts(source.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        guard let metadata else { return false }
+        if file == nil && !Self.accepts(link) { return false }
+        guard let metadata else { return file == nil }
         return skipped.count < metadata.info.files.count
+    }
+
+    package var link: String { source.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    package var selectedSize: Int64? {
+        guard let metadata else { return nil }
+        return skipped.reduce(metadata.info.length) { size, index in
+            size - metadata.info.files[index].length
+        }
+    }
+
+    package func duplicate(in rows: [Torrent]) -> Torrent? {
+        if let hash = metadata?.hash, let existing = rows.first(where: { $0.hash == hash }) {
+            return existing
+        }
+        guard link.lowercased().hasPrefix("magnet:") else { return nil }
+        func identifiers(_ magnet: String) -> Set<String> {
+            let items = URLComponents(string: magnet)?.queryItems ?? []
+            return Set(items.compactMap { $0.name.lowercased() == "xt" ? $0.value?.lowercased() : nil })
+        }
+        let keys = identifiers(link)
+        guard !keys.isEmpty else { return nil }
+        return rows.first { row in
+            let uri = row.magnetUri.lowercased()
+            return keys.contains(where: uri.contains) && !keys.isDisjoint(with: identifiers(uri))
+        }
     }
 
     package var parameters: [String: String] {
@@ -45,13 +83,50 @@ package struct Addition: Identifiable {
             "sequentialDownload": String(sequential), "stopped": String(!start),
         ]
         if let metadata {
-            // parseMetadata cached the exact descriptor shown in the preview.
-            options["urls"] = metadata.hash
+            // Keep the original link as the cache key for v1 links to hybrid torrents.
+            options["urls"] = file == nil ? link : metadata.hash
             options["filePriorities"] = metadata.info.files.indices.map { skipped.contains($0) ? "0" : "1" }
                 .joined(separator: ",")
         } else {
-            options["urls"] = source.trimmingCharacters(in: .whitespacesAndNewlines)
+            options["urls"] = link
         }
         return options
+    }
+}
+
+private struct MetadataResponse: Decodable {
+    let hash: String?
+    let info: Metadata.Info?
+}
+
+extension Engine {
+    package func preview(source: String, timeout: Duration = .seconds(60)) async throws -> Metadata {
+        guard Addition.accepts(source) else {
+            throw EngineFailure.rejected("Enter a magnet link or torrent URL.")
+        }
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        do {
+            while true {
+                try Task.checkCancellation()
+                let response: MetadataResponse = try call("torrents/fetchMetadata", ["source": source])
+                if let hash = response.hash, let info = response.info {
+                    return Metadata(hash: hash, info: info)
+                }
+                guard ContinuousClock.now < deadline else {
+                    throw EngineFailure.rejected(
+                        "No metadata received. Try again later or add the link without a preview.")
+                }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        } catch {
+            cancelPreview(source)
+            throw error
+        }
+    }
+
+    package func cancelPreview(_ source: String) {
+        // The controller percent-decodes its cancel parameter once.
+        let escaped = source.replacingOccurrences(of: "%", with: "%25")
+        try? send("torrents/cancelFetchMetadata", ["source": escaped])
     }
 }

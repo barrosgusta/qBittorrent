@@ -9,4 +9,7 @@ import Testing
     #expect(!Addition.accepts("file:///etc/hosts"))
     #expect(!Addition.accepts("https://example.org/one\nhttps://example.org/two"))
     #expect(!Addition.accepts("magnet:?dn=Name"))
+    #expect(!Addition.accepts("magnet:?xt=urn:btih:123"))
+    #expect(Addition.accepts("magnet:?xt=urn:btih:" + String(repeating: "Q", count: 32)))
+    #expect(Addition.accepts("magnet:?xt=urn:btmh:1220" + String(repeating: "e", count: 64)))
 }

@@ -1,6 +1,6 @@
 # qBittorrent Swift
 
-An experimental Apple silicon client for macOS 27. The SwiftUI app has its own bundle identifier and a separate engine profile in `~/Library/Application Support/qBittorrent Swift/`. It does not import an existing qBittorrent session. Choose a separate destination if you already have another copy of the same download running.
+Version 0.2.0 is an experimental Apple silicon client for macOS 27. The SwiftUI app has its own bundle identifier and a separate engine profile in `~/Library/Application Support/qBittorrent Swift/`. It does not import an existing qBittorrent session. Choose a separate destination if you already have another copy of the same download running.
 
 ## Using the app
 
@@ -9,21 +9,33 @@ An experimental Apple silicon client for macOS 27. The SwiftUI app has its own b
 | Open one or more torrent files | ⌘O, Finder Open With, or drag into the library |
 | Add a magnet link or HTTP(S) torrent URL | ⌘L |
 | Create a torrent from a file or folder | ⌘N |
-| Refresh the library | ⌘R |
+| Refresh the full library | ⌘R |
+| Show or hide the speed graph | ⌥⌘S, the toolbar chart button or the status bar |
+| Reveal a selected transfer in Finder | ⇧⌘R |
 | Start, stop, recheck, move, rename or remove | Transfers menu or the selection's context menu |
-| Inspect files, trackers and peers | Inspector button in the customizable toolbar |
+| Inspect pieces, files, trackers and peers | Inspector button in the customizable toolbar |
 | Adjust downloads, connection, speed, queue and background behavior | Settings, ⌘, |
 
-The add sheet previews local files and lets you select what to download. Starting a torrent can upload its data to peers. Removal keeps the downloaded data by default. The app quits when its last window closes unless you enable background transfers, which adds a menu bar control. Quit waits for the engine to save the session.
+### Adding transfers
 
-The sidebar supports status filters, categories, tags, a basic RSS reader and execution logs. The [wide table](docs/light.png) switches to a [compact list](docs/narrow.png) at smaller widths. All three previews, including [dark mode](docs/dark.png), use synthetic transfers.
+Local torrent files open with a file tree. For a magnet link or HTTP(S) URL, choose **Preview Files** to fetch metadata. This contacts the source or peers before the transfer is added. Choose **Stop** to cancel the request. If metadata is unavailable, you can still submit the original link directly. Pending links appear in the library once accepted by the engine.
+
+Use the folder checkboxes or **All** and **None** to change the selection. The sheet compares the selected size with available space and flags inaccessible destinations. If the torrent already exists, **Show Transfer** takes you to the existing entry. Starting a torrent can upload its data to peers. Removal keeps downloaded data by default.
+
+### Monitoring transfers
+
+The [wide table](docs/light.png) switches to a [compact list](docs/narrow.png) at smaller widths. Control-click a column header to choose columns, including seeds, peers and uploaded bytes. The graph keeps up to five minutes of in-memory history. The solid blue line shows downloads and the dashed green line shows uploads. The [dark](docs/dark.png) and light previews use synthetic data.
+
+Open the inspector's **Info** tab to see piece completion and availability. The map groups pieces when the transfer has more pieces than squares. Green indicates completed groups, blue indicates pieces in progress, and orange indicates a missing piece without a known source. The sidebar includes status filters, categories, tags, RSS feeds and execution logs.
+
+Closing the last window quits the app unless you enable background transfers in Settings. Background mode keeps the engine running and shows transfer rates in the menu bar. Quit waits for the engine to save the session.
 
 ### Current limits
 
 * This branch builds against the upstream development engine. Treat the port as a preview. Keep your working profile and resume files separate.
 * Search plugins, RSS auto-download rules, watched folders, advanced proxy and network settings, and the full Qt preferences and localization set remain outside this implementation. The SwiftUI labels are in English.
-* The add sheet previews file selection for local torrent files. A magnet or HTTP URL may need to retrieve metadata after submission. Check the transfer list and log for the outcome.
-* The client refreshes the transfer list once per second while its window is open. Large libraries and heavy workloads still need testing.
+* A preview waits up to one minute for peers or the source. A direct link without metadata cannot be checked for required space in advance. The space estimate uses the full selected size, including any data already present.
+* Reconnecting restores the library. In-flight commands are never replayed automatically. Check the resulting state before retrying an interrupted action.
 * Local builds are ad hoc signed and unnotarized. There is no automatic updater or profile migration.
 
 ## Build
@@ -52,6 +64,8 @@ Open [Package.swift](Package.swift) in Xcode and select the **QBittorrentMac** s
 
 The SwiftUI executable owns the observable main-actor library model. The QBTCore package target owns typed models, import validation and an engine actor. A dedicated serial executor keeps pipe I/O off the main thread. The two processes exchange newline-delimited JSON over standard input and output with one outstanding request. Closing the request pipe asks the engine to exit gracefully.
 
+The engine actor uses `sync/maindata` and acknowledges the last applied response ID. It merges partial rows, removals, category changes and transfer totals. Initial connection, wake, volume changes and manual refresh request full snapshots. Foreground updates run about once per second. The app checks every five seconds while inactive and retries a disconnected engine up to three times.
+
 The CMake option `SWIFTUI=ON` adds a small bridge to the headless app. It dispatches an explicit set of commands to the existing C++ controllers after the BitTorrent session restores. The packaging script sets `GUI=OFF`, `WEBUI=OFF` and `PLUGINS=OFF`. The app uses no web view or HTTP control listener. The helper uses Qt Core, Network, SQL and XML, together with libtorrent. The SwiftUI executable does not link Qt.
 
 ## Verification
@@ -66,6 +80,6 @@ export QBT_SNAPSHOTS="$PWD/build/screenshots"
 swift test --package-path src/mac -Xswiftc -warnings-as-errors
 ```
 
-The integration suite creates disposable profiles, binds the engines to loopback, disables peer discovery and port forwarding, and transfers generated data between two instances. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Rendering tests save light, dark and narrow previews, including a 260-point transfer list for the layout with both side panels open. These checks do not exercise a public swarm or interactive window controls.
+The integration suite creates disposable profiles, binds two engines and a test tracker to loopback, and disables peer discovery and port forwarding. It retrieves magnet metadata before adding the transfer and verifies a generated payload byte for byte. It checks the received bytes, errors, settings, Unicode names, categories, tags, shutdown, restart and removal with data retained. Other tests cover a 2,000-row synthetic library, helper reconnection, missing drives, folder selection and window resizing with the speed graph and inspector. Rendering tests save light, dark, narrow and compact previews. These checks do not exercise a public swarm or interactive window controls.
 
 Before distributing a build, review the [release checklist](RELEASING.md). See [COPYING](../../COPYING) for the upstream license and OpenSSL exception. The icon uses the original [macOS monogram](../icons/qbittorrent_mac.svg).

@@ -1,10 +1,10 @@
 # qBittorrent Swift for macOS
 
-This branch adds an experimental native SwiftUI interface for **macOS 27 on Apple silicon**. It runs the qBittorrent engine in a separate process with its own profile. The existing Qt desktop and WebUI build options remain available.
+**Version 0.2.0** is a native SwiftUI preview for **macOS 27 on Apple silicon**. Preview files from magnet links, choose folders, follow live transfer speeds and inspect piece availability. It runs the qBittorrent engine in a separate process with its own profile. The existing Qt desktop and WebUI build options remain available.
 
 **[Build and test the native app](src/mac/README.md)** · [Open the Swift package](src/mac/Package.swift) · [Dark mode](src/mac/docs/dark.png) · [Compact layout](src/mac/docs/narrow.png)
 
-![The SwiftUI transfer table with sample downloads, progress and speeds](src/mac/docs/light.png)
+![The SwiftUI transfer table with a one-minute graph of download and upload speeds](src/mac/docs/light.png)
 
 The preview uses synthetic data. This is an independent development fork of [qBittorrent](https://github.com/qbittorrent/qBittorrent). The desktop port is still in progress.
 

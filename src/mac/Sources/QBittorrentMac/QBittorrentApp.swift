@@ -7,15 +7,32 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var library: Library?
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [
+            NSWorkspace.didWakeNotification, NSWorkspace.didMountNotification,
+            NSWorkspace.didUnmountNotification,
+        ] {
+            center.addObserver(self, selector: #selector(resumeTransfers(_:)), name: name, object: nil)
+        }
+    }
+
+    @objc private func resumeTransfers(_ notification: Notification) {
+        Task { await library?.resume() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await library?.refresh() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !UserDefaults.standard.bool(forKey: "backgroundTransfers")
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let library else { return .terminateNow }
-        library.ready = false
         Task {
-            await library.engine.stop()
+            await library.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -40,7 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } description: {
                         Text(failure)
                     } actions: {
-                        Button("Try Again") { Task { await library.connect() } }
+                        if library.reconnectAttempts <= 3 {
+                            ProgressView("Reconnecting…").controlSize(.small)
+                        }
+                        Button("Try Again") { Task { await library.retry() } }
                     }
                 } else if library.ready {
                     LibraryView(library: library)
@@ -52,11 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .task(id: accepted) {
                 delegate.library = library
                 guard accepted else { return }
-                await library.connect()
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(1)) } catch { break }
-                    await library.refresh()
-                }
+                library.startMonitoring()
             }
             .onOpenURL { url in
                 openWindow(id: "transfers")
@@ -76,11 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Button("Add Link…", systemImage: "link") { library.addLink() }
                     .keyboardShortcut("l").disabled(!library.ready || library.addition != nil)
                 Button("Refresh Transfers", systemImage: "arrow.clockwise") {
-                    Task { await library.refresh() }
+                    Task { await library.refresh(reset: true) }
                 }
                 .keyboardShortcut("r").disabled(!library.ready)
             }
             CommandMenu("Transfers") {
+                Toggle("Transfer Speeds", isOn: $library.showSpeeds)
+                    .keyboardShortcut("s", modifiers: [.command, .option]).disabled(!library.ready)
+                Divider()
                 TransferActions(library: library, rows: library.selected)
                     .disabled(!library.ready || library.selected.isEmpty)
                 Divider()
@@ -94,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings { PreferencesView(library: library) }
         MenuBarExtra("qBittorrent Swift", systemImage: "arrow.up.arrow.down.circle", isInserted: $background)
         {
+            if let stats = library.stats, library.ready {
+                Text("↓ \(rate(stats.dlInfoSpeed))    ↑ \(rate(stats.upInfoSpeed))")
+                Text("\(library.torrents.count) transfers")
+            }
             Button("Show Transfers") {
                 openWindow(id: "transfers")
                 NSApp.activate(ignoringOtherApps: true)

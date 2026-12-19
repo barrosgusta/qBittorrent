@@ -66,6 +66,10 @@ struct EngineTests {
         let engine = Engine()
         try await engine.start(executable: executable, profile: profile)
         do {
+            let initial = try await engine.synchronize()
+            #expect(initial.fullUpdate && initial.rows?.isEmpty == true)
+            let second = try await engine.synchronize()
+            #expect(!second.fullUpdate && second.rows == nil)
             let preferences: Preferences = try await engine.call("app/preferences")
             #expect(!preferences.dht && !preferences.upnp && !preferences.lsd && !preferences.pex)
             var modified = preferences
@@ -90,6 +94,8 @@ struct EngineTests {
             let added: AddResult = try await engine.call("torrents/add", draft.parameters)
             let hash = try #require(added.addedTorrentIds.first)
             _ = try await waitFor(engine) { $0.first?.id == hash }
+            let delta = try await engine.synchronize()
+            #expect(!delta.fullUpdate && delta.rows?.first?.hash == hash)
             let hashes = ["hashes": hash]
             let args = ["hash": hash]
             let files: [TorrentFile] = try await engine.call("torrents/files", args)
@@ -108,6 +114,13 @@ struct EngineTests {
             try await engine.send("torrents/start", hashes)
             let items = try await waitFor(engine) { $0.first?.status == "Seeding" }
             let item = try #require(items.first)
+            let changed = try await engine.synchronize()
+            #expect(changed.categories == ["Test"])
+            #expect(changed.rows?.first?.name == item.name)
+            #expect(changed.rows?.first?.category == "Test")
+            let states: [Int] = try await engine.call("torrents/pieceStates", args)
+            #expect(states == [2])
+            _ = try await engine.call("torrents/pieceAvailability", args, as: [Int].self)
             #expect(item.complete && item.name == "Café – 测试")
             #expect(SectionChoice.category("Test").includes(item))
             #expect(SectionChoice.tag("local").includes(item))
@@ -119,8 +132,12 @@ struct EngineTests {
             let restored = try await waitFor(engine) { $0.first?.stopped == true }
             #expect(restored.first?.id == hash)
             #expect(restored.first?.name == item.name)
+            let restarted = try await engine.synchronize()
+            #expect(restarted.fullUpdate && restarted.rows?.first?.hash == hash)
             try await engine.send("torrents/delete", ["hashes": hash, "deleteFiles": "false"])
             _ = try await waitFor(engine) { $0.isEmpty }
+            let removed = try await engine.synchronize()
+            #expect(!removed.fullUpdate && removed.rows?.isEmpty == true)
             #expect(try Data(contentsOf: payload) == Data("hello".utf8))
         } catch {
             await engine.stop()
@@ -173,7 +190,7 @@ extension EngineTests {
                 "creator/addTask",
                 [
                     "sourcePath": file.path, "torrentFilePath": torrent.path, "format": "hybrid",
-                    "startSeeding": "false", "private": "true",
+                    "startSeeding": "false", "private": "false",
                 ])
             let args = ["taskID": ticket.taskID]
             for _ in 0..<60 {
@@ -187,13 +204,26 @@ extension EngineTests {
             let senderResult: AddResult = try await seeder.call(
                 "torrents/add", ["savepath": source.path], file: torrent)
             let hash = try #require(senderResult.addedTorrentIds.first)
-            _ = try await waitFor(seeder) { $0.first?.status == "Seeding" }
-            let receiverResult: AddResult = try await receiver.call(
-                "torrents/add", ["savepath": destination.path], file: torrent)
+            let seeding = try await waitFor(seeder) { $0.first?.status == "Seeding" }
+            let link = try #require(seeding.first?.magnetUri)
+            let tracker = try LoopbackTracker(seederPort: settings.listenPort)
+            defer { tracker.stop() }
+            let magnet = try await link + "&tr=" + tracker.announce()
+            let metadata = try await receiver.preview(source: magnet, timeout: .seconds(35))
+            #expect(metadata.info.files.count == 1)
+            #expect(metadata.info.length == data.count)
+            let beforeAdd: [Torrent] = try await receiver.call("torrents/info")
+            #expect(beforeAdd.isEmpty)
+            var preview = Addition(preferences: settings)
+            preview.source = magnet
+            preview.metadata = metadata
+            preview.destination = destination.path
+            preview.start = true
+            #expect(preview.duplicate(in: seeding)?.id == hash)
+            let receiverResult: AddResult = try await receiver.call("torrents/add", preview.parameters)
+            await receiver.cancelPreview(magnet)
             #expect(receiverResult.addedTorrentIds.first == hash)
-            _ = try await waitFor(receiver) {
-                $0.first?.state == "stalledDL" || $0.first?.state == "downloading"
-            }
+            _ = try await waitFor(receiver) { $0.first?.hasMetadata == true }
             let peer: [String: PeerResult] = try await receiver.call(
                 "torrents/addPeers",
                 [

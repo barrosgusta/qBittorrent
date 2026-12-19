@@ -40,6 +40,21 @@ private func sampleLibrary() throws -> Library {
             #"""
             {"dlInfoSpeed":5324800,"upInfoSpeed":482000,"dlInfoData":0,"upInfoData":0,"connectionStatus":"connected","dhtNodes":310}
             """#.utf8))
+    let end = Date(timeIntervalSince1970: 1_797_700_000)
+    for index in 0...60 {
+        let phase = Double(index) * 0.25
+        let download = Int64(3_300_000 + 1_400_000 * sin(phase) + 500_000 * cos(phase * 3))
+        let upload = Int64(780_000 + 340_000 * cos(phase * 1.6))
+        let sample = try JSONDecoder().decode(
+            TransferStats.self,
+            from: JSONSerialization.data(
+                withJSONObject: [
+                    "dlInfoSpeed": download, "upInfoSpeed": upload, "dlInfoData": 0, "upInfoData": 0,
+                    "connectionStatus": "connected", "dhtNodes": 310,
+                ] as [String: Any]))
+        library.recordSpeed(sample, at: end.addingTimeInterval(Double(index - 60)))
+    }
+    if let stats = library.stats { library.recordSpeed(stats, at: end) }
     return library
 }
 
@@ -67,7 +82,7 @@ private func sampleLibrary() throws -> Library {
     _ = NSApplication.shared
     // Exercise a width below the minimum transfer pane as an extra check for compact rows.
     for (name, width, height) in [
-        ("light", 960, 374), ("dark", 960, 374), ("narrow", 550, 520), ("compact", 260, 464),
+        ("light", 960, 544), ("dark", 960, 544), ("narrow", 550, 520), ("compact", 260, 464),
     ] {
         let library = try sampleLibrary()
         let appearance = try #require(NSAppearance(named: name == "dark" ? .darkAqua : .aqua))
@@ -79,6 +94,10 @@ private func sampleLibrary() throws -> Library {
         let list = VStack(spacing: 0) {
             TransferTable(library: library)
             Divider()
+            if width > 600 {
+                SpeedHistory(library: library)
+                Divider()
+            }
             StatusBar(library: library)
         }.background(Color(nsColor: .windowBackgroundColor)).environment(
             \.colorScheme, name == "dark" ? .dark : .light)
@@ -148,10 +167,33 @@ private func sampleLibrary() throws -> Library {
     #expect(sidebar.frame.width == 300)
     #expect(split.bounds.width == 1140)
 
+    // Expand the graph with a populated library, then shrink to the compact layout.
+    let sample = try sampleLibrary()
+    library.torrents = sample.torrents
+    library.stats = sample.stats
+    if let stats = sample.stats { library.recordSpeed(stats) }
+    library.showSpeeds = true
+    try await settle()
+
     window.setFrame(NSRect(x: 0, y: 0, width: 770, height: 580), display: true)
     try await settle()
     #expect(split.bounds.width == 770)
     #expect((180...300).contains(sidebar.frame.width))
+    func transferList(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView, table.numberOfRows == sample.torrents.count { return table }
+        for child in view.subviews {
+            if let table = transferList(in: child) { return table }
+        }
+        return nil
+    }
+    let list = try #require(transferList(in: controller.view))
+    let viewport = try #require(list.enclosingScrollView)
+    #expect(viewport.frame.height > 150)
+    #expect(list.frame.width >= 240)
+    let graphHeight = viewport.frame.height
+    library.showSpeeds = false
+    try await settle()
+    #expect(viewport.frame.height > graphHeight + 120)
     if inspecting {
         let detail = try #require(split.arrangedSubviews.last)
         let inner = try #require(firstSplit(in: detail))
@@ -167,4 +209,44 @@ private func sampleLibrary() throws -> Library {
     split.setPosition(150, ofDividerAt: 0)
     try await settle()
     #expect(sidebar.frame.width == 180)
+}
+
+private let testEngine = ProcessInfo.processInfo.environment["QBT_TEST_ENGINE"]
+
+@Test(.enabled(if: testEngine != nil, "Set QBT_TEST_ENGINE to the packaged helper"))
+@MainActor func reconnectsAfterHelperExit() async throws {
+    _ = NSApplication.shared
+    let profile = URL(fileURLWithPath: "/tmp").appending(path: UUID().uuidString)
+    let config = profile.appending(path: "qBittorrent/config")
+    try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: profile) }
+    let settings = #"""
+        [BitTorrent]
+        Session\DHTEnabled=false
+        Session\LSDEnabled=false
+        Session\PeXEnabled=false
+        Session\Interface=lo0
+        Session\InterfaceAddress=127.0.0.1
+        [Network]
+        PortForwardingEnabled=false
+        [Preferences]
+        Connection\ResolvePeerCountries=false
+        """#
+    try settings.write(to: config.appending(path: "qBittorrent.ini"), atomically: true, encoding: .utf8)
+    let library = Library(profile: profile, helper: URL(fileURLWithPath: try #require(testEngine)))
+    await library.connect()
+    #expect(library.ready)
+    await library.engine.stop()
+    await library.refresh()
+    #expect(!library.ready && library.failure != nil && library.reconnectAttempts == 1)
+    library.startMonitoring()
+    for _ in 0..<100 where !library.ready {
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(library.ready && library.failure == nil && library.reconnectAttempts == 0)
+    await library.resume()
+    #expect(library.ready && library.stats != nil)
+    await library.shutdown()
+    await library.resume()
+    #expect(!library.ready)
 }

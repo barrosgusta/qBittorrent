@@ -4,6 +4,12 @@ import QBTCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct SpeedSample: Identifiable {
+    let date: Date
+    let download, upload: Int64
+    var id: Date { date }
+}
+
 enum Editor: Identifiable {
     case rename(Torrent)
     case tags([Torrent])
@@ -34,30 +40,58 @@ enum Editor: Identifiable {
 @MainActor @Observable
 final class Library {
     let engine = Engine()
+    private let profile: URL
+    private let helper: URL?
+
+    init(
+        profile: URL = URL.applicationSupportDirectory.appending(path: "qBittorrent Swift"),
+        helper: URL? = nil
+    ) {
+        self.profile = profile
+        self.helper = helper
+    }
+
     var ready = false
     var starting = false
     var failure: String?
     var errorMessage: String?
     var preferences: Preferences?
     var version = ""
-    var torrents: [Torrent] = []
+    var torrents: [Torrent] = [] {
+        didSet {
+            tags = Set(torrents.flatMap(\.tagNames)).sorted()
+            rebuildVisible()
+        }
+    }
+    private(set) var tags: [String] = []
+    private(set) var visible: [Torrent] = []
+    private(set) var history: [SpeedSample] = []
+    private(set) var reconnectAttempts = 0
+    private(set) var shuttingDown = false
+    @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private var needsRefresh = false
+    @ObservationIgnored private var needsReset = false
+    @ObservationIgnored private var nextRetry = Date.distantPast
+    var pendingSelection: String?
+    var notice: String?
+    var showSpeeds = false
     var stats: TransferStats?
     var alternate = false
     var categories: [String] = []
-    var section: SectionChoice? = .transfers(.all)
-    var query = ""
+    var section: SectionChoice? = .transfers(.all) { didSet { rebuildVisible() } }
+    var query = "" { didSet { rebuildVisible() } }
     var selection: Set<String> = []
     var addition: Addition?
     var creator = false
     var editor: Editor?
     var removal: [Torrent] = []
     var pending: [URL] = []
-    var sortOrder = [KeyPathComparator(\Torrent.addedOn, order: .reverse)]
+    var sortOrder = [KeyPathComparator(\Torrent.addedOn, order: .reverse)] { didSet { rebuildVisible() } }
     private var refreshing = false
 
-    var visible: [Torrent] {
+    private func rebuildVisible() {
         let scope = section ?? .transfers(.all)
-        return torrents.filter { item in
+        visible = torrents.filter { item in
             scope.includes(item)
                 && (query.isEmpty
                     || [item.name, item.category, item.tags, item.hash].contains {
@@ -65,16 +99,57 @@ final class Library {
                     })
         }.sorted(using: sortOrder)
     }
-    var selected: [Torrent] { visible.filter { selection.contains($0.id) } }
-    var tags: [String] { Set(torrents.flatMap(\.tagNames)).sorted() }
+    var selected: [Torrent] { selection.isEmpty ? [] : visible.filter { selection.contains($0.id) } }
+
+    func startMonitoring() {
+        guard monitor == nil, !shuttingDown else { return }
+        monitor = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, !self.shuttingDown else { return }
+                if self.ready {
+                    await self.refresh()
+                } else if self.reconnectAttempts <= 3 && Date.now >= self.nextRetry {
+                    await self.connect()
+                }
+                let seconds = self.ready && !NSApp.isActive ? 5 : 1
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            }
+        }
+    }
+
+    func shutdown() async {
+        shuttingDown = true
+        monitor?.cancel()
+        monitor = nil
+        ready = false
+        await engine.stop()
+    }
+
+    private func disconnected(_ error: Error) async {
+        guard !shuttingDown else { return }
+        ready = false
+        failure = error.localizedDescription
+        reconnectAttempts += 1
+        nextRetry = Date.now.addingTimeInterval([1, 2, 4][min(reconnectAttempts - 1, 2)])
+        await engine.stop()
+    }
+
+    func retry() async {
+        reconnectAttempts = 0
+        await connect()
+    }
+
+    func resume() async {
+        guard !shuttingDown, monitor != nil else { return }
+        if ready { await refresh(reset: true) } else { await retry() }
+    }
 
     func connect() async {
-        guard !starting && !ready else { return }
+        guard !starting && !ready && !shuttingDown && !refreshing else { return }
         starting = true
         failure = nil
         defer { starting = false }
         do {
-            let profile = URL.applicationSupportDirectory.appending(path: "qBittorrent Swift")
             guard let appURL = Bundle.main.executableURL else { throw EngineFailure.stopped }
             var executable = appURL.deletingLastPathComponent().appending(path: "qbt-engine")
             #if DEBUG
@@ -89,42 +164,62 @@ final class Library {
                         path: "build/macos/qBittorrent Swift.app/Contents/MacOS/qbt-engine")
                 }
             #endif
-            try await engine.start(executable: executable, profile: profile)
+            try await engine.start(executable: helper ?? executable, profile: profile)
             version = try await engine.call("app/version")
             preferences = try await engine.call("app/preferences")
-            try await reloadMetadata()
+            let snapshot = try await engine.synchronize()
+            guard !shuttingDown else { return }
+            apply(snapshot)
+            reconnectAttempts = 0
             ready = true
-            await refresh()
             presentNext()
         } catch {
-            failure = error.localizedDescription
-            await engine.stop()
+            await disconnected(error)
         }
     }
 
-    func reloadMetadata() async throws {
-        let map: [String: QBTCore.Category] = try await engine.call("torrents/categories")
-        categories = map.values.map(\.name).sorted()
+    private func apply(_ snapshot: LibrarySnapshot) {
+        if let rows = snapshot.rows {
+            torrents = rows
+            selection.formIntersection(Set(visible.map(\.id)))
+            if let pendingSelection, rows.contains(where: { $0.id == pendingSelection }) {
+                selection = [pendingSelection]
+                self.pendingSelection = nil
+            }
+        }
+        if categories != snapshot.categories { categories = snapshot.categories }
+        if stats != snapshot.stats { stats = snapshot.stats }
+        if alternate != snapshot.alternate { alternate = snapshot.alternate }
+        recordSpeed(snapshot.stats)
     }
 
-    func refresh() async {
-        guard ready && !refreshing else { return }
+    func recordSpeed(_ stats: TransferStats, at now: Date = .now) {
+        if let last = history.last, now < last.date { history.removeAll() }
+        if let last = history.last, now.timeIntervalSince(last.date) < 0.75 { history.removeLast() }
+        history.removeAll { now.timeIntervalSince($0.date) > 300 }
+        history.append(SpeedSample(date: now, download: stats.dlInfoSpeed, upload: stats.upInfoSpeed))
+    }
+
+    func refresh(reset: Bool = false) async {
+        guard ready && !shuttingDown else { return }
+        needsReset = needsReset || reset
+        if refreshing {
+            needsRefresh = true
+            return
+        }
         refreshing = true
         defer { refreshing = false }
         do {
-            let rows: [Torrent] = try await engine.call("torrents/info")
-            let snapshot: TransferStats = try await engine.call("transfer/info")
-            let mode: String = try await engine.call("transfer/speedLimitsMode")
-            if torrents != rows {
-                torrents = rows
-                selection.formIntersection(Set(visible.map(\.id)))
-            }
-            stats = snapshot
-            alternate = mode == "1"
+            repeat {
+                needsRefresh = false
+                let reset = needsReset
+                needsReset = false
+                let snapshot = try await engine.synchronize(reset: reset)
+                guard !shuttingDown else { return }
+                apply(snapshot)
+            } while needsRefresh
         } catch {
-            ready = false
-            failure = error.localizedDescription
-            await engine.stop()
+            await disconnected(error)
         }
     }
 

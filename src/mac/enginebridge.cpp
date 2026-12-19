@@ -48,7 +48,8 @@ private:
         : QObject(qApp)
     {
         expose(u"torrents"_s, new TorrentsController(app, this), {
-            u"info"_s, u"add"_s, u"parseMetadata"_s, u"cancelFetchMetadata"_s, u"delete"_s, u"start"_s, u"stop"_s, u"recheck"_s,
+            u"info"_s, u"add"_s, u"parseMetadata"_s, u"fetchMetadata"_s, u"cancelFetchMetadata"_s,
+            u"pieceStates"_s, u"pieceAvailability"_s, u"delete"_s, u"start"_s, u"stop"_s, u"recheck"_s,
             u"reannounce"_s, u"setForceStart"_s, u"rename"_s, u"setLocation"_s, u"files"_s, u"filePrio"_s,
             u"trackers"_s, u"addTrackers"_s, u"addPeers"_s, u"categories"_s, u"createCategory"_s, u"setCategory"_s,
             u"setTags"_s, u"toggleSequentialDownload"_s, u"toggleFirstLastPiecePrio"_s,
@@ -64,7 +65,7 @@ private:
         expose(u"app"_s, new AppController(app, this), {
             u"preferences"_s, u"setPreferences"_s, u"version"_s, u"buildInfo"_s
         });
-        expose(u"sync"_s, new SyncController(app, this), {u"torrentPeers"_s});
+        expose(u"sync"_s, new SyncController(app, this), {u"maindata"_s, u"torrentPeers"_s});
         expose(u"log"_s, new LogController(app, this), {u"main"_s});
         expose(u"rss"_s, new RSSController(app, this), {
             u"items"_s, u"addFeed"_s, u"refreshItem"_s, u"removeItem"_s, u"markAsRead"_s

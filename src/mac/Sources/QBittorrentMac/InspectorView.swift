@@ -19,6 +19,8 @@ private struct TorrentInspector: View {
     let library: Library
     let item: Torrent
     @AppStorage("detailTab") private var tab = "Info"
+    @State private var pieces = [Int]()
+    @State private var availability = [Int]()
     @State private var files: [TorrentFile] = []
     @State private var trackers: [Tracker] = []
     @State private var peers: [String: Peer] = [:]
@@ -44,6 +46,10 @@ private struct TorrentInspector: View {
         }.padding(.top).task(id: tab) {
             failure = nil
             while !Task.isCancelled {
+                if !NSApp.isActive {
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    continue
+                }
                 do {
                     let args = ["hash": item.id]
                     switch tab {
@@ -52,7 +58,9 @@ private struct TorrentInspector: View {
                     case "Peers":
                         let data: PeerList = try await library.engine.call("sync/torrentPeers", args)
                         peers = data.peers
-                    default: return
+                    default:
+                        pieces = try await library.engine.call("torrents/pieceStates", args)
+                        availability = try await library.engine.call("torrents/pieceAvailability", args)
                     }
                     failure = nil
                 } catch { if !Task.isCancelled { failure = error.localizedDescription } }
@@ -74,6 +82,11 @@ private struct TorrentInspector: View {
                 LabeledContent("Seeds", value: String(item.numSeeds))
                 LabeledContent("Peers", value: String(item.numLeechs))
                 if item.priority > 0 { LabeledContent("Queue position", value: String(item.priority)) }
+            }
+            if !pieces.isEmpty {
+                Section("Pieces") {
+                    PieceMap(states: pieces, availability: availability)
+                }
             }
             Section("Details") {
                 LabeledContent("Category", value: item.category.isEmpty ? "None" : item.category)

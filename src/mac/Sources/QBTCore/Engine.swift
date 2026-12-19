@@ -34,6 +34,7 @@ package actor Engine {
     package init() {}
     nonisolated package var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private let queue = DispatchSerialQueue(label: "qBittorrent.engine", qos: .userInitiated)
+    var syncState = SyncState()
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
@@ -43,6 +44,7 @@ package actor Engine {
         try FileManager.default.createDirectory(
             at: profile, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
+        syncState = SyncState()
         let child = Process()
         let requests = Pipe()
         let replies = Pipe()

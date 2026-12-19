@@ -68,12 +68,24 @@ struct LibraryView: View {
                 min: Self.minSidebar, ideal: min(220, sidebarLimit), max: sidebarLimit)
         } detail: {
             VStack(spacing: 0) {
+                if let notice = library.notice {
+                    HStack {
+                        Label(notice, systemImage: "info.circle").font(.callout)
+                        Spacer()
+                        Button("Dismiss", systemImage: "xmark") { library.notice = nil }
+                            .labelStyle(.iconOnly).buttonStyle(.plain)
+                    }.padding(10).background(.bar)
+                }
                 switch library.section {
                 case .feeds: FeedsView(library: library)
                 case .log: LogView(library: library)
                 default: TransferTable(library: library)
                 }
                 Divider()
+                if library.showSpeeds {
+                    SpeedHistory(library: library)
+                    Divider()
+                }
                 StatusBar(library: library)
             }
             .frame(minWidth: Self.minTransfers, maxWidth: .infinity, maxHeight: .infinity)
@@ -137,7 +149,7 @@ struct TransferTable: View {
                                 Text(torrent.progress, format: .percent.precision(.fractionLength(0)))
                                     .font(.caption).monospacedDigit()
                             }
-                            ProgressView(value: min(1, max(0, torrent.progress))).tint(torrent.tint)
+                            TransferProgress(torrent: torrent)
                             ViewThatFits(in: .horizontal) {
                                 details(torrent, showSize: true)
                                 details(torrent, showSize: false)
@@ -159,32 +171,19 @@ struct TransferTable: View {
                                 .font(.title3).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(torrent.name).lineLimit(1).truncationMode(.middle)
-                                Text(torrent.status).font(.caption).foregroundStyle(.secondary)
+                                Text(torrent.status).font(.caption).foregroundStyle(torrent.tint)
                             }
                         }.padding(.vertical, 4)
                     }.width(min: 165, ideal: 230).customizationID("name")
                     TableColumn("Progress", value: \.progress) { item in
                         HStack {
-                            ProgressView(value: min(1, max(0, item.progress))).tint(item.tint)
+                            TransferProgress(torrent: item)
                             Text(item.progress, format: .percent.precision(.fractionLength(0)))
                                 .monospacedDigit().font(.caption).frame(width: 42, alignment: .trailing)
                         }
                     }.width(min: 100, ideal: 130).customizationID("progress")
-                    TableColumn("Size", value: \.size) { Text(bytes($0.size)) }.width(83).customizationID(
-                        "size")
-                    TableColumn("Down", value: \.dlspeed) { Text($0.dlspeed == 0 ? "—" : rate($0.dlspeed)) }
-                        .width(92).customizationID("down")
-                    TableColumn("Up", value: \.upspeed) { Text($0.upspeed == 0 ? "—" : rate($0.upspeed)) }
-                        .width(92).customizationID("up")
-                    TableColumn("ETA", value: \.eta) { Text($0.remaining) }.width(85).customizationID("eta")
-                    TableColumn("Ratio", value: \.ratio) {
-                        Text($0.ratio < 0 ? "∞" : $0.ratio.formatted(.number.precision(.fractionLength(2))))
-                    }.width(68).customizationID("ratio")
-                    TableColumn("Category", value: \.category).customizationID("category").defaultVisibility(
-                        .hidden)
-                    TableColumn("Added", value: \.addedOn) {
-                        Text(Date(timeIntervalSince1970: Double($0.addedOn)), style: .date)
-                    }.width(105).customizationID("added").defaultVisibility(.hidden)
+                    transferColumns
+                    additionalColumns
                 }
             }
         }
@@ -202,7 +201,9 @@ struct TransferTable: View {
         .onDeleteCommand { library.removal = library.selected }
         .overlay {
             if visible.isEmpty {
-                if library.torrents.isEmpty {
+                if !library.query.isEmpty {
+                    ContentUnavailableView.search(text: library.query)
+                } else if library.torrents.isEmpty {
                     ContentUnavailableView {
                         Label("No Transfers", systemImage: "tray.and.arrow.down")
                     } description: {
@@ -213,18 +214,50 @@ struct TransferTable: View {
                             Button("Add Link…") { library.addLink() }
                         }
                     }
-                } else if !library.query.isEmpty {
-                    ContentUnavailableView.search(text: library.query)
                 } else {
-                    ContentUnavailableView("No Matching Transfers", systemImage: "line.3.horizontal.decrease")
+                    ContentUnavailableView {
+                        Label("No Matching Transfers", systemImage: "line.3.horizontal.decrease")
+                    } actions: {
+                        Button("Show All Transfers") { library.section = .transfers(.all) }
+                    }
                 }
             }
         }
     }
 
+    @TableColumnBuilder<Torrent, KeyPathComparator<Torrent>>
+    private var transferColumns: some TableColumnContent<Torrent, KeyPathComparator<Torrent>> {
+        TableColumn("Size", value: \.size) { Text(bytes($0.size)) }.width(min: 70, ideal: 83).customizationID(
+            "size")
+        TableColumn("Down", value: \.dlspeed) { Text($0.dlspeed == 0 ? "—" : rate($0.dlspeed)) }
+            .width(min: 74, ideal: 92).customizationID("down")
+        TableColumn("Up", value: \.upspeed) { Text($0.upspeed == 0 ? "—" : rate($0.upspeed)) }
+            .width(min: 74, ideal: 92).customizationID("up")
+        TableColumn("ETA", value: \.eta) { Text($0.remaining) }.width(min: 66, ideal: 85).customizationID(
+            "eta")
+        TableColumn("Ratio", value: \.ratio) {
+            Text($0.ratio < 0 ? "∞" : $0.ratio.formatted(.number.precision(.fractionLength(2))))
+        }.width(68).customizationID("ratio")
+    }
+
+    @TableColumnBuilder<Torrent, KeyPathComparator<Torrent>>
+    private var additionalColumns: some TableColumnContent<Torrent, KeyPathComparator<Torrent>> {
+        TableColumn("Seeds", value: \.numSeeds) { Text($0.numSeeds, format: .number) }
+            .width(64).customizationID("seeds").defaultVisibility(.hidden)
+        TableColumn("Peers", value: \.numLeechs) { Text($0.numLeechs, format: .number) }
+            .width(64).customizationID("peers").defaultVisibility(.hidden)
+        TableColumn("Uploaded", value: \.uploaded) { Text(bytes($0.uploaded)) }
+            .width(95).customizationID("uploaded").defaultVisibility(.hidden)
+        TableColumn("Category", value: \.category).customizationID("category").defaultVisibility(
+            .hidden)
+        TableColumn("Added", value: \.addedOn) {
+            Text(Date(timeIntervalSince1970: Double($0.addedOn)), style: .date)
+        }.width(105).customizationID("added").defaultVisibility(.hidden)
+    }
+
     private func details(_ torrent: Torrent, showSize: Bool) -> some View {
         HStack {
-            Text(torrent.status)
+            Text(torrent.status).foregroundStyle(torrent.tint)
             if showSize { Text(bytes(torrent.size)) }
             Spacer(minLength: 0)
             if torrent.dlspeed > 0 {
@@ -241,11 +274,15 @@ extension Torrent {
     var symbol: String {
         if failed { return "exclamationmark.triangle.fill" }
         if stopped { return complete ? "checkmark.circle.fill" : "stop.circle" }
+        if state.hasPrefix("queued") { return "clock.fill" }
+        if state == "stalledDL" { return "pause.circle" }
         if state.hasPrefix("checking") { return "magnifyingglass.circle" }
         return complete ? "arrow.up.circle.fill" : "arrow.down.circle.fill"
     }
     var tint: Color {
         if failed { return .red }
+        if state.hasPrefix("checking") || state == "moving" { return .purple }
+        if state.hasPrefix("queued") || state == "stalledDL" { return .orange }
         if complete { return .green }
         return stopped ? .secondary : .accentColor
     }
@@ -265,6 +302,10 @@ struct StatusBar: View {
                         .help("DHT nodes · \(stats.dhtNodes)")
                     Text("\(library.torrents.count) transfers")
                     Spacer(minLength: 0)
+                    Button("Transfer Speeds", systemImage: "chart.xyaxis.line") {
+                        library.showSpeeds.toggle()
+                    }
+                    .buttonStyle(.plain).labelStyle(.iconOnly).help("Show or hide transfer speeds")
                     speedToggle
                     rates(stats)
                 }
