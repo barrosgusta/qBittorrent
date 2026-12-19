@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import AppKit
+import QBTCore
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var library: Library?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !UserDefaults.standard.bool(forKey: "backgroundTransfers")
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let library else { return .terminateNow }
+        library.ready = false
+        Task {
+            await library.engine.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+@main struct QBittorrentApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var library = Library()
+    @AppStorage("backgroundTransfers") private var background = false
+    @AppStorage("noticeShown") private var accepted = false
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        Window("qBittorrent Swift", id: "transfers") {
+            Group {
+                if !accepted {
+                    WelcomeView(accepted: $accepted)
+                } else if let failure = library.failure {
+                    ContentUnavailableView {
+                        Label("Engine Unavailable", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("Try Again") { Task { await library.connect() } }
+                    }
+                } else if library.ready {
+                    LibraryView(library: library)
+                } else {
+                    ProgressView("Restoring transfers…")
+                }
+            }
+            .frame(minWidth: 770, minHeight: 520)
+            .task(id: accepted) {
+                delegate.library = library
+                guard accepted else { return }
+                await library.connect()
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { break }
+                    await library.refresh()
+                }
+            }
+            .onOpenURL { url in
+                openWindow(id: "transfers")
+                library.receive(url)
+            }
+        }
+        .defaultSize(width: 1140, height: 774)
+        .windowResizability(.contentMinSize)
+        .commands {
+            SidebarCommands()
+            InspectorCommands()
+            CommandGroup(replacing: .newItem) {
+                Button("Create Torrent…", systemImage: "doc.badge.gearshape") { library.creator = true }
+                    .keyboardShortcut("n").disabled(!library.ready || library.addition != nil)
+                Button("Open Torrent…", systemImage: "doc.badge.plus") { library.openFiles() }
+                    .keyboardShortcut("o").disabled(!library.ready || library.addition != nil)
+                Button("Add Link…", systemImage: "link") { library.addLink() }
+                    .keyboardShortcut("l").disabled(!library.ready || library.addition != nil)
+                Button("Refresh Transfers", systemImage: "arrow.clockwise") {
+                    Task { await library.refresh() }
+                }
+                .keyboardShortcut("r").disabled(!library.ready)
+            }
+            CommandMenu("Transfers") {
+                TransferActions(library: library, rows: library.selected)
+                    .disabled(!library.ready || library.selected.isEmpty)
+                Divider()
+                Button("Start All") { library.act("start", on: library.torrents) }
+                    .disabled(!library.ready || library.torrents.isEmpty)
+                Button("Stop All") { library.act("stop", on: library.torrents) }
+                    .disabled(!library.ready || library.torrents.isEmpty)
+            }
+        }
+
+        Settings { PreferencesView(library: library) }
+        MenuBarExtra("qBittorrent Swift", systemImage: "arrow.up.arrow.down.circle", isInserted: $background)
+        {
+            Button("Show Transfers") {
+                openWindow(id: "transfers")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            Button("Stop All") { library.act("stop", on: library.torrents) }
+                .disabled(!library.ready || library.torrents.isEmpty)
+            SettingsLink { Text("Settings…") }
+            Divider()
+            Button("Quit qBittorrent Swift") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        }
+    }
+}
+
+struct WelcomeView: View {
+    @Binding var accepted: Bool
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+            Text("Welcome to qBittorrent Swift").font(.largeTitle.bold())
+            Text(
+                "This build keeps its own library and settings. You can choose a download folder when adding a torrent."
+            )
+            .foregroundStyle(.secondary)
+            GroupBox {
+                Label("File Sharing", systemImage: "arrow.up.arrow.down.circle").font(.headline)
+                Text(
+                    "When you run a torrent, other people can download its data from you. You are responsible for any content you share."
+                )
+                .padding(.top, 4)
+            }
+            HStack {
+                Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut(.cancelAction)
+                Button("Continue") { accepted = true }.keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            }.controlSize(.large)
+        }.multilineTextAlignment(.center).frame(maxWidth: 460).padding(32)
+    }
+}

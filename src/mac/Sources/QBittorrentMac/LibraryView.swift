@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QBTCore
+import SwiftUI
+
+struct LibraryView: View {
+    @Bindable var library: Library
+    @AppStorage("inspector") private var inspecting = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $library.section) {
+                Section("Library") {
+                    ForEach(StatusFilter.allCases) { filter in
+                        Label(filter.rawValue, systemImage: filter.symbol)
+                            .badge(library.torrents.count(where: filter.includes))
+                            .tag(SectionChoice.transfers(filter))
+                    }
+                }
+                Section {
+                    ForEach(library.categories, id: \.self) { name in
+                        Label(name, systemImage: "folder").tag(SectionChoice.category(name))
+                    }
+                    Button("New Category…", systemImage: "plus") { library.editor = .category }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                } header: {
+                    Text("Categories")
+                }
+                if !library.tags.isEmpty {
+                    Section("Tags") {
+                        ForEach(library.tags, id: \.self) { name in
+                            Label(name, systemImage: "tag").tag(SectionChoice.tag(name))
+                        }
+                    }
+                }
+                Section("Tools") {
+                    Label("RSS Feeds", systemImage: "dot.radiowaves.left.and.right").tag(SectionChoice.feeds)
+                    Label("Execution Log", systemImage: "list.bullet.rectangle").tag(SectionChoice.log)
+                }
+            }.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+                .searchable(text: $library.query, placement: .sidebar, prompt: "Search")
+                .onChange(of: library.section) { library.selection = [] }
+                .onChange(of: library.query) { library.selection.formIntersection(library.visible.map(\.id)) }
+        } detail: {
+            VStack(spacing: 0) {
+                switch library.section {
+                case .feeds: FeedsView(library: library)
+                case .log: LogView(library: library)
+                default: TransferTable(library: library)
+                }
+                Divider()
+                StatusBar(library: library)
+            }
+            .navigationTitle(library.section?.title ?? "All Transfers")
+            .toolbar(id: "transfers.actions") { TransferToolbar(library: library, inspecting: $inspecting) }
+            .inspector(isPresented: $inspecting) {
+                InspectorView(library: library)
+                    .inspectorColumnWidth(min: 310, ideal: 350, max: 560)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            for url in urls { library.receive(url) }
+            return !urls.isEmpty
+        }
+        .sheet(item: $library.addition, onDismiss: library.presentNext) { item in
+            AddView(library: library, draft: item)
+        }
+        .sheet(isPresented: $library.creator, onDismiss: library.presentNext) {
+            CreatorView(library: library)
+        }
+        .sheet(item: $library.editor, onDismiss: library.presentNext) { editor in
+            EditView(library: library, editor: editor)
+        }
+        .sheet(
+            isPresented: Binding(get: { !library.removal.isEmpty }, set: { if !$0 { library.removal = [] } }),
+            onDismiss: library.presentNext
+        ) {
+            RemovalView(library: library, rows: library.removal)
+        }
+        .alert(
+            "Couldn’t Complete Action",
+            isPresented: Binding(
+                get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } }
+            )
+        ) {
+            Button("OK") {}
+        } message: {
+            Text(library.errorMessage ?? "")
+        }
+    }
+}
+
+struct TransferTable: View {
+    @Bindable var library: Library
+    @State private var compact = false
+    @AppStorage("transferColumns") private var columns = TableColumnCustomization<Torrent>()
+
+    var body: some View {
+        let visible = library.visible
+        Group {
+            if compact {
+                List(visible, selection: $library.selection) { torrent in
+                    HStack(spacing: 12) {
+                        Image(systemName: torrent.symbol).font(.title2).foregroundStyle(torrent.tint)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(torrent.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(torrent.progress, format: .percent.precision(.fractionLength(0)))
+                                    .font(.caption).monospacedDigit()
+                            }
+                            ProgressView(value: min(1, max(0, torrent.progress))).tint(torrent.tint)
+                            HStack {
+                                Text(torrent.status)
+                                Text(bytes(torrent.size))
+                                Spacer()
+                                if torrent.dlspeed > 0 {
+                                    Label(rate(torrent.dlspeed), systemImage: "arrow.down")
+                                }
+                                if torrent.upspeed > 0 {
+                                    Label(rate(torrent.upspeed), systemImage: "arrow.up")
+                                }
+                            }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }.padding(.vertical, 5)
+                }.listStyle(.inset)
+            } else {
+                Table(
+                    visible, selection: $library.selection, sortOrder: $library.sortOrder,
+                    columnCustomization: $columns
+                ) {
+                    TableColumn("Name", value: \.name) { torrent in
+                        HStack(spacing: 9) {
+                            Image(systemName: torrent.symbol).foregroundStyle(torrent.tint)
+                                .font(.title3).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(torrent.name).lineLimit(1).truncationMode(.middle)
+                                Text(torrent.status).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical, 4)
+                    }.width(min: 165, ideal: 230).customizationID("name")
+                    TableColumn("Progress", value: \.progress) { item in
+                        HStack {
+                            ProgressView(value: min(1, max(0, item.progress))).tint(item.tint)
+                            Text(item.progress, format: .percent.precision(.fractionLength(0)))
+                                .monospacedDigit().font(.caption).frame(width: 42, alignment: .trailing)
+                        }
+                    }.width(min: 100, ideal: 130).customizationID("progress")
+                    TableColumn("Size", value: \.size) { Text(bytes($0.size)) }.width(83).customizationID(
+                        "size")
+                    TableColumn("Down", value: \.dlspeed) { Text($0.dlspeed == 0 ? "—" : rate($0.dlspeed)) }
+                        .width(92).customizationID("down")
+                    TableColumn("Up", value: \.upspeed) { Text($0.upspeed == 0 ? "—" : rate($0.upspeed)) }
+                        .width(92).customizationID("up")
+                    TableColumn("ETA", value: \.eta) { Text($0.remaining) }.width(85).customizationID("eta")
+                    TableColumn("Ratio", value: \.ratio) {
+                        Text($0.ratio < 0 ? "∞" : $0.ratio.formatted(.number.precision(.fractionLength(2))))
+                    }.width(68).customizationID("ratio")
+                    TableColumn("Category", value: \.category).customizationID("category").defaultVisibility(
+                        .hidden)
+                    TableColumn("Added", value: \.addedOn) {
+                        Text(Date(timeIntervalSince1970: Double($0.addedOn)), style: .date)
+                    }.width(105).customizationID("added").defaultVisibility(.hidden)
+                }
+            }
+        }
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < 830
+        } action: {
+            compact = $0
+        }
+        .contextMenu(forSelectionType: String.self) { ids in
+            let rows = visible.filter { ids.contains($0.id) }
+            if !rows.isEmpty { TransferActions(library: library, rows: rows) }
+        } primaryAction: { ids in
+            if let item = visible.first(where: { ids.contains($0.id) }) { item.reveal() }
+        }
+        .onDeleteCommand { library.removal = library.selected }
+        .overlay {
+            if visible.isEmpty {
+                if library.torrents.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Transfers", systemImage: "tray.and.arrow.down")
+                    } description: {
+                        Text("Drag a torrent here or add a magnet link.")
+                    } actions: {
+                        HStack {
+                            Button("Open Torrent…") { library.openFiles() }.buttonStyle(.borderedProminent)
+                            Button("Add Link…") { library.addLink() }
+                        }
+                    }
+                } else if !library.query.isEmpty {
+                    ContentUnavailableView.search(text: library.query)
+                } else {
+                    ContentUnavailableView("No Matching Transfers", systemImage: "line.3.horizontal.decrease")
+                }
+            }
+        }
+    }
+}
+
+extension Torrent {
+    var symbol: String {
+        if failed { return "exclamationmark.triangle.fill" }
+        if stopped { return complete ? "checkmark.circle.fill" : "stop.circle" }
+        if state.hasPrefix("checking") { return "magnifyingglass.circle" }
+        return complete ? "arrow.up.circle.fill" : "arrow.down.circle.fill"
+    }
+    var tint: Color {
+        if failed { return .red }
+        if complete { return .green }
+        return stopped ? .secondary : .accentColor
+    }
+    func reveal() {
+        let url = URL(fileURLWithPath: contentPath.isEmpty ? savePath : contentPath)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}
+
+struct StatusBar: View {
+    let library: Library
+    var body: some View {
+        HStack(spacing: 12) {
+            if let stats = library.stats {
+                Label(stats.connectionStatus.capitalized, systemImage: "network")
+                    .help("DHT nodes · \(stats.dhtNodes)").lineLimit(1)
+                Text("\(library.torrents.count) transfers").lineLimit(1).layoutPriority(-1)
+                Spacer()
+                Button(
+                    "Alternative Speed Limits", systemImage: library.alternate ? "tortoise.fill" : "tortoise"
+                ) {
+                    library.perform("transfer/toggleSpeedLimitsMode")
+                }.labelStyle(.iconOnly).buttonStyle(.plain)
+                    .help(library.alternate ? "Use regular speed limits" : "Use alternative speed limits")
+                Label(rate(stats.dlInfoSpeed), systemImage: "arrow.down").help(
+                    "Downloaded · \(bytes(stats.dlInfoData))")
+                Label(rate(stats.upInfoSpeed), systemImage: "arrow.up").help(
+                    "Uploaded · \(bytes(stats.upInfoData))")
+            }
+        }.font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            .padding(.horizontal, 14).frame(height: 32)
+    }
+}

@@ -221,6 +221,9 @@ private:
 #endif
 
     AddTorrentManagerImpl *m_addTorrentManager = nullptr;
+#ifdef QBT_SWIFTUI
+    QObject *m_engineBridge = nullptr;
+#endif
 
 #ifndef DISABLE_GUI
     SettingValue<WindowState> m_startUpWindowState;

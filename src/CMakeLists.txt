@@ -10,3 +10,7 @@ endif()
 if (WEBUI)
     add_subdirectory(webui)
 endif()
+
+if (SWIFTUI)
+    add_subdirectory(mac)
+endif()

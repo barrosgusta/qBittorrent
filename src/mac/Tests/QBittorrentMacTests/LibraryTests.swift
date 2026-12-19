@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import AppKit
+import QBTCore
+import SwiftUI
+import Testing
+
+@testable import QBittorrentMac
+
+private let snapshots = ProcessInfo.processInfo.environment["QBT_SNAPSHOTS"]
+
+@MainActor
+private func sampleLibrary() throws -> Library {
+    let library = Library()
+    library.ready = true
+    library.categories = ["Archives", "Linux", "Media"]
+    let rows = [
+        ("Fedora Workstation Live", "downloading", 0.73, "Linux", "arm64", 2_150_400_000),
+        ("Blender Demo Files", "uploading", 1.0, "Media", "art", 824_000_000),
+        ("OpenStreetMap Brazil", "stoppedDL", 0.42, "Archives", "maps", 1_400_000_000),
+        ("Debian Network Installer", "stalledUP", 1.0, "Linux", "arm64", 703_000_000),
+        ("Field Recordings", "stoppedUP", 1.0, "Media", "audio", 630_000_000),
+        ("Public Domain Books", "queuedDL", 0.0, "Archives", "", 510_000_000),
+    ]
+    library.torrents = try rows.enumerated().map { index, item in
+        let data: [String: Any] = [
+            "name": item.0, "hash": String(repeating: String(index + 1), count: 40), "state": item.1,
+            "category": item.3, "tags": item.4, "error": "", "magnetUri": "", "priority": index + 1,
+            "progress": item.2, "savePath": "Downloads", "contentPath": "", "size": item.5,
+            "dlspeed": index == 0 ? 5_324_800 : 0, "upspeed": index == 1 ? 482000 : 0, "ratio": item.2,
+            "uploaded": 0, "downloaded": Int(Double(item.5) * item.2), "addedOn": 1_797_700_000 - index,
+            "eta": index == 0 ? 109 : 8_640_000, "numSeeds": 14, "numLeechs": 3, "hasMetadata": true,
+            "forceStart": false, "seqDl": false, "fLPiecePrio": false,
+        ]
+        return try JSONDecoder().decode(Torrent.self, from: JSONSerialization.data(withJSONObject: data))
+    }
+    library.stats = try JSONDecoder().decode(
+        TransferStats.self,
+        from: Data(
+            #"""
+            {"dlInfoSpeed":5324800,"upInfoSpeed":482000,"dlInfoData":0,"upInfoData":0,"connectionStatus":"connected","dhtNodes":310}
+            """#.utf8))
+    return library
+}
+
+@Test @MainActor func selectionFollowsVisibility() throws {
+    let library = try sampleLibrary()
+    library.selection = [library.torrents[0].id, library.torrents[1].id]
+    library.section = .transfers(.downloading)
+    #expect(library.selected.map(\.name) == ["Fedora Workstation Live"])
+    library.section = .tag("arm64")
+    #expect(library.visible.count == 2)
+    library.query = "deBIan"
+    #expect(library.selected.isEmpty)
+    #expect(library.visible.map(\.name) == ["Debian Network Installer"])
+    library.query = ""
+    library.section = .transfers(.stopped)
+    #expect(library.visible.count == 2)
+    library.section = .transfers(.seeding)
+    #expect(library.visible.count == 2)
+}
+
+@Test(.enabled(if: snapshots != nil, "Set QBT_SNAPSHOTS to a local output directory"))
+@MainActor func renderTransferList() async throws {
+    let folder = URL(fileURLWithPath: try #require(snapshots))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    _ = NSApplication.shared
+    for (name, width, height) in [("light", 960, 374), ("dark", 960, 374), ("narrow", 550, 520)] {
+        let library = try sampleLibrary()
+        let appearance = try #require(NSAppearance(named: name == "dark" ? .darkAqua : .aqua))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.isReleasedWhenClosed = false
+        let list = VStack(spacing: 0) {
+            TransferTable(library: library)
+            Divider()
+            StatusBar(library: library)
+        }.background(Color(nsColor: .windowBackgroundColor)).environment(
+            \.colorScheme, name == "dark" ? .dark : .light)
+        let view = NSHostingView(rootView: list)
+        window.contentView = view
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.displayIfNeeded()
+        if let context = NSGraphicsContext(bitmapImageRep: rep), let layer = view.layer {
+            context.cgContext.translateBy(x: 0, y: view.bounds.height)
+            context.cgContext.scaleBy(x: 1, y: -1)
+            layer.render(in: context.cgContext)
+        } else {
+            view.cacheDisplay(in: view.bounds, to: rep)
+        }
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        try png.write(to: folder.appending(path: name + ".png"))
+        #expect(view.bounds.width >= CGFloat(width))
+        window.close()
+    }
+}

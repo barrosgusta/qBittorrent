@@ -1,0 +1,42 @@
+name: CI - Native macOS
+
+on:
+  push:
+    branches: [macos-swiftui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiftui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install C++ dependencies
+        run: |
+          brew install cmake ninja boost libtorrent-rasterbar
+          echo "CMAKE_PREFIX_PATH=$(brew --prefix libtorrent-rasterbar):$(brew --prefix boost):$(brew --prefix openssl)" >> "$GITHUB_ENV"
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: "6.12.1"
+          archives: qtbase qttools qtdeclarative qtsvg
+          cache: true
+      - name: Package and verify the signed application
+        run: |
+          export CMAKE_PREFIX_PATH="$QT_ROOT_DIR:$CMAKE_PREFIX_PATH"
+          src/mac/build.sh
+          src/mac/Tools/verify-build.sh "build/macos/qBittorrent Swift.app"
+      - name: Run fixture, rendering and loopback tests
+        run: |
+          export QBT_TEST_ENGINE="$PWD/build/macos/qBittorrent Swift.app/Contents/MacOS/qbt-engine"
+          export QBT_SNAPSHOTS="$PWD/build/screenshots"
+          swift test --package-path src/mac -Xswiftc -warnings-as-errors

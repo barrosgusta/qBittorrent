@@ -98,6 +98,10 @@
 #include "filelogger.h"
 #include "upgrade.h"
 
+#ifdef QBT_SWIFTUI
+#include "mac/enginebridge.h"
+#endif
+
 #ifndef DISABLE_GUI
 #include "gui/desktopintegration.h"
 #include "gui/mainwindow.h"
@@ -327,6 +331,15 @@ Application::Application(int &argc, char **argv)
     setQuitOnLastWindowClosed(false);
     setQuitLockEnabled(false);
     QPixmapCache::setCacheLimit(PIXMAP_CACHE_SIZE);
+#endif
+
+#ifdef QBT_SWIFTUI
+    // Never fall back to the desktop application's profile or detach from our pipes.
+    if (m_commandLineArgs.profileDir.isEmpty() || m_commandLineArgs.shouldDaemonize
+        || !m_commandLineArgs.confirmLegalNotice)
+    {
+        throw RuntimeError(u"Open qBittorrent Swift to start the transfer engine."_s);
+    }
 #endif
 
     m_launchTimeSecsSinceEpoch = QDateTime::currentSecsSinceEpoch();
@@ -1065,6 +1078,10 @@ int Application::exec()
 #endif // DISABLE_GUI
 #endif // DISABLE_WEBUI
 
+#ifdef QBT_SWIFTUI
+        m_engineBridge = startEngineBridge(this);
+#endif
+
         m_isProcessingParamsAllowed = true;
         for (const QBtCommandLineParameters &params : asConst(m_paramsQueue))
             processParams(params);
@@ -1491,6 +1508,9 @@ void Application::cleanup()
 
 #ifndef DISABLE_WEBUI
     delete m_webui;
+#endif
+#ifdef QBT_SWIFTUI
+    delete m_engineBridge;
 #endif
 
 #ifdef ENABLE_PLUGINS

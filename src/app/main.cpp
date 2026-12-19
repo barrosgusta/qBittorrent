@@ -286,7 +286,7 @@ int main(int argc, char *argv[])
             app->setAttribute(Qt::AA_DontShowIconsInMenus);
 #endif
 
-#if defined(DISABLE_GUI) && !defined(Q_OS_WIN)
+#if defined(DISABLE_GUI) && !defined(Q_OS_WIN) && !defined(QBT_SWIFTUI)
         if (params.shouldDaemonize)
         {
             app.reset(); // Destroy current application instance

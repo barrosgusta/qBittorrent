@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QBTCore
+import SwiftUI
+
+struct TransferToolbar: CustomizableToolbarContent {
+    let library: Library
+    @Binding var inspecting: Bool
+    var body: some CustomizableToolbarContent {
+        let rows = library.selected
+        ToolbarItem(id: "transfers.open") {
+            Button("Open Torrent", systemImage: "plus") { library.openFiles() }.help("Open torrent (⌘O)")
+        }.visibilityPriority(.high)
+        ToolbarItem(id: "transfers.link") {
+            Button("Add Link", systemImage: "link") { library.addLink() }.help("Add link (⌘L)")
+        }
+        ToolbarSpacer(.fixed)
+        ToolbarItem(id: "transfers.start") {
+            Button("Start", systemImage: "play.fill") { library.act("start", on: rows) }
+                .disabled(rows.isEmpty).help("Start selected transfers")
+        }
+        ToolbarItem(id: "transfers.stop") {
+            Button("Stop", systemImage: "stop.fill") { library.act("stop", on: rows) }
+                .disabled(rows.isEmpty).help("Stop selected transfers")
+        }
+        ToolbarItem(id: "transfers.remove") {
+            Button("Remove…", systemImage: "trash") { library.removal = rows }
+                .disabled(rows.isEmpty).help("Remove selected transfers")
+        }
+        ToolbarItem(id: "transfers.more") {
+            Menu("Transfer Options", systemImage: "ellipsis") {
+                TransferActions(library: library, rows: rows)
+            }.disabled(rows.isEmpty).help("Transfer options")
+        }.visibilityPriority(.high)
+        ToolbarSpacer(.fixed)
+        ToolbarItem(id: "transfers.inspector") {
+            Toggle("Inspector", systemImage: "sidebar.right", isOn: $inspecting)
+                .help(inspecting ? "Hide inspector" : "Show inspector")
+        }.visibilityPriority(.high)
+        ToolbarItem(id: "transfers.refresh") {
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await library.refresh() } }
+        }.defaultCustomization(.hidden)
+        ToolbarItem(id: "transfers.settings") {
+            SettingsLink { Label("Settings", systemImage: "gearshape") }
+        }.defaultCustomization(.hidden)
+    }
+}
+
+struct TransferActions: View {
+    let library: Library
+    let rows: [Torrent]
+
+    var body: some View {
+        Button("Start", systemImage: "play.fill") { library.act("start", on: rows) }
+        Button("Stop", systemImage: "stop.fill") { library.act("stop", on: rows) }
+        let forced = !rows.isEmpty && rows.allSatisfy(\.forceStart)
+        Button(forced ? "Return to Queue" : "Force Start", systemImage: "forward.fill") {
+            library.act("setForceStart", on: rows, ["value": String(!forced)])
+        }
+        Menu("Queue", systemImage: "list.number") {
+            Button("Move to Top") { library.act("topPrio", on: rows) }
+            Button("Move Up") { library.act("increasePrio", on: rows) }
+            Button("Move Down") { library.act("decreasePrio", on: rows) }
+            Button("Move to Bottom") { library.act("bottomPrio", on: rows) }
+        }.disabled(library.preferences?.queueingEnabled != true)
+        Divider()
+        if rows.count == 1, let item = rows.first {
+            Button("Show in Finder", systemImage: "folder") { item.reveal() }
+            Button("Rename…", systemImage: "pencil") { library.editor = .rename(item) }
+            Button(item.seqDl ? "Stop Sequential Download" : "Download Sequentially") {
+                library.act("toggleSequentialDownload", on: rows)
+            }
+            Button(
+                item.fLPiecePrio ? "Reset First and Last Piece Priority" : "Prioritize First and Last Pieces"
+            ) {
+                library.act("toggleFirstLastPiecePrio", on: rows)
+            }
+        }
+        Button("Copy Magnet Link", systemImage: "link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(rows.map(\.magnetUri).joined(separator: "\n"), forType: .string)
+        }
+        Menu("Category", systemImage: "folder.badge.gearshape") {
+            Button("Uncategorized") { library.act("setCategory", on: rows, ["category": ""]) }
+            ForEach(library.categories, id: \.self) { name in
+                Button(name) { library.act("setCategory", on: rows, ["category": name]) }
+            }
+        }
+        Button("Set Tags…", systemImage: "tag") { library.editor = .tags(rows) }
+        Button("Move Files to…", systemImage: "folder") { library.move(rows) }
+        Divider()
+        Button("Force Recheck") { library.act("recheck", on: rows) }
+        Button("Reannounce") { library.act("reannounce", on: rows) }
+        Button("Remove…", systemImage: "trash", role: .destructive) { library.removal = rows }
+    }
+}
